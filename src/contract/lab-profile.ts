@@ -219,7 +219,7 @@ export const labBankAccountSchema = z.object({
   /** Only the last four digits are ever returned, e.g. `XXXXXXXX4321`. */
   accountNoMasked: z.string(),
   ifsc: z.string(),
-  /** Payouts need `true`. Set by the platform's check, never by the lab. */
+  /** Payouts need `true`. Set by the admin (`POST /admin/labs/:id/bank-account/verify`), never by the lab. */
   verified: z.boolean(),
   updatedAt: timestampSchema,
 });
@@ -233,7 +233,7 @@ export type LabBankAccountResponse = z.infer<typeof labBankAccountResponseSchema
 
 /**
  * `PUT /lab/bank-account`: sets or replaces the lab's one account. Replacing it
- * clears `verified` until the platform's check passes again.
+ * with different details clears `verified` until the admin verifies it again.
  */
 export const setLabBankAccountBodySchema = z.object({
   holderName: shortTextSchema,

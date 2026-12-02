@@ -35,7 +35,7 @@ import {
 import { BOOKING_STATUSES, type SettingKey } from './enums';
 import { labBasicsSchema } from './lab-application';
 import { ledgerEntrySchema } from './lab-money';
-import { bookabilityIssueSchema } from './lab-profile';
+import { bookabilityIssueSchema, labBankAccountSchema } from './lab-profile';
 
 /* ---------- overview ---------- */
 
@@ -139,6 +139,8 @@ export const adminLabSchema = z.object({
   contactPhone: z.string().nullable(),
   /** Bookings that are not an exit and not `CLOSED`. */
   openBookingCount: z.int().min(0),
+  /** The lab's payout account, masked, with its `verified` mark. `null` until the lab adds one. */
+  bankAccount: labBankAccountSchema.nullable(),
   createdAt: timestampSchema,
 });
 export type AdminLab = z.infer<typeof adminLabSchema>;
@@ -175,6 +177,18 @@ export const suspendLabBodySchema = z.object({
   reason: longTextSchema,
 });
 export type SuspendLabBody = z.infer<typeof suspendLabBodySchema>;
+
+/**
+ * `POST /admin/labs/:id/bank-account/verify`: the admin marks the lab's bank
+ * account verified after checking it (payouts need a verified account), or
+ * takes the mark away with `verified: false`. `:id` is the lab site. The lab
+ * replacing its account clears the mark again. A lab without a bank account is
+ * `NOT_FOUND`.
+ */
+export const verifyLabBankAccountBodySchema = z.object({
+  verified: z.boolean().default(true),
+});
+export type VerifyLabBankAccountBody = z.infer<typeof verifyLabBankAccountBodySchema>;
 
 /* ---------- refunds ---------- */
 

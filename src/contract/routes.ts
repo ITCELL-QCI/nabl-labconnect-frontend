@@ -33,6 +33,7 @@ import {
   listRefundsQuerySchema,
   settingsSchema,
   suspendLabBodySchema,
+  verifyLabBankAccountBodySchema,
 } from './admin';
 import { loginBodySchema, meSchema, setPasswordBodySchema, signupBodySchema } from './auth';
 import {
@@ -306,6 +307,16 @@ export const ROUTES = defineRoutes({
     response: labApplicationListSchema,
     status: 200,
   },
+  adminLabApplicationGet: {
+    method: 'GET',
+    path: '/admin/lab-applications/:id',
+    area: 'lab-application',
+    summary: 'One lab application with its uploaded files',
+    access: ADMIN,
+    params: idParamsSchema,
+    response: labApplicationSchema,
+    status: 200,
+  },
   adminLabApplicationApprove: {
     method: 'POST',
     path: '/admin/lab-applications/:id/approve',
@@ -561,7 +572,7 @@ export const ROUTES = defineRoutes({
     method: 'POST',
     path: '/bookings/:id/accept',
     area: 'booking',
-    summary: 'Lab accepts a request',
+    summary: 'Lab accepts a request; refused with UNPRICED_TEST while a test has no price',
     access: LAB,
     params: idParamsSchema,
     body: emptyBodySchema,
@@ -990,6 +1001,17 @@ export const ROUTES = defineRoutes({
     access: ADMIN,
     params: idParamsSchema,
     body: emptyBodySchema,
+    response: adminLabSchema,
+    status: 200,
+  },
+  adminLabBankAccountVerify: {
+    method: 'POST',
+    path: '/admin/labs/:id/bank-account/verify',
+    area: 'admin',
+    summary: "Mark a lab's bank account verified, or take the mark away",
+    access: ADMIN,
+    params: idParamsSchema,
+    body: verifyLabBankAccountBodySchema,
     response: adminLabSchema,
     status: 200,
   },

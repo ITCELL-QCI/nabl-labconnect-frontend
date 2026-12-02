@@ -231,6 +231,8 @@ export const ERROR_CODES = [
   'LAB_NOT_BOOKABLE',
   'TEST_NOT_AVAILABLE',
   'COUNTER_ALREADY_USED',
+  /** Accept refused: a line of the booking has no price. The lab must counter with a price first. */
+  'UNPRICED_TEST',
   'COUNT_MISMATCH',
   'BATCH_MISMATCH',
   'BOOKING_CODE_MISMATCH',
@@ -277,6 +279,7 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   LAB_NOT_BOOKABLE: 409,
   TEST_NOT_AVAILABLE: 409,
   COUNTER_ALREADY_USED: 409,
+  UNPRICED_TEST: 409,
   COUNT_MISMATCH: 422,
   BATCH_MISMATCH: 422,
   BOOKING_CODE_MISMATCH: 422,
