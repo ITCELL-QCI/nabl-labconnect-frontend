@@ -1,0 +1,113 @@
+'use client';
+
+import { createContext, useContext, useId, type ComponentProps, type ReactNode } from 'react';
+import { cx } from '@/lib/cx';
+
+interface FieldContextValue {
+  id: string;
+  describedBy?: string;
+  invalid: boolean;
+}
+
+const FieldContext = createContext<FieldContextValue | null>(null);
+
+/** Props a control inside <Field> should spread to be labelled and described correctly. */
+export function useFieldControl(props: { id?: string; 'aria-describedby'?: string; 'aria-invalid'?: unknown }) {
+  const field = useContext(FieldContext);
+  return {
+    id: props.id ?? field?.id,
+    'aria-describedby': props['aria-describedby'] ?? field?.describedBy,
+    'aria-invalid': (props['aria-invalid'] as boolean | undefined) ?? (field?.invalid ? true : undefined),
+  };
+}
+
+export interface FieldProps {
+  label: ReactNode;
+  /** Lighter text under the label. */
+  hint?: ReactNode;
+  /** Validation message; also marks the control as invalid. */
+  error?: ReactNode;
+  /** Adds "(optional)" after the label. */
+  optional?: boolean;
+  className?: string;
+  /** One control: Input, Select, Textarea, SegmentedControl or FileUpload. */
+  children: ReactNode;
+}
+
+/** Label, optional hint, the control, and its error message. */
+export function Field({ label, hint, error, optional, className, children }: FieldProps) {
+  const id = useId();
+  const hintId = `${id}-hint`;
+  const errorId = `${id}-error`;
+  const describedBy = [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(' ') || undefined;
+  return (
+    <div className={cx('flex min-w-0 flex-col gap-[5px]', className)}>
+      <label htmlFor={id} className="text-[13px] font-medium text-muted">
+        {label}
+        {optional ? <span className="font-normal"> (optional)</span> : null}
+      </label>
+      {hint ? (
+        <span id={hintId} className="text-[13px] text-muted">
+          {hint}
+        </span>
+      ) : null}
+      <FieldContext.Provider value={{ id, describedBy, invalid: Boolean(error) }}>{children}</FieldContext.Provider>
+      {error ? (
+        <p id={errorId} role="alert" className="mt-px text-[13px] text-bad">
+          {error}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+/** Standalone error line for a whole form (the prototype's `.err`). */
+export function FormError({ children, className }: { children?: ReactNode; className?: string }) {
+  if (!children) return null;
+  return (
+    <p role="alert" className={cx('mt-1.5 text-[13px] text-bad', className)}>
+      {children}
+    </p>
+  );
+}
+
+const CONTROL =
+  'w-full min-w-0 rounded-lg border border-line bg-surface px-[11px] text-[13px] font-medium text-ink focus:border-transparent focus:outline-2 focus:-outline-offset-1 focus:outline-accent aria-invalid:border-bad disabled:opacity-60 disabled:cursor-not-allowed';
+
+export function Input({ className, ...rest }: ComponentProps<'input'>) {
+  const control = useFieldControl(rest);
+  return <input className={cx(CONTROL, 'h-10', className)} {...rest} {...control} />;
+}
+
+export function Select({ className, ...rest }: ComponentProps<'select'>) {
+  const control = useFieldControl(rest);
+  return <select className={cx(CONTROL, 'h-10', className)} {...rest} {...control} />;
+}
+
+export function Textarea({ className, rows = 3, ...rest }: ComponentProps<'textarea'>) {
+  const control = useFieldControl(rest);
+  return (
+    <textarea rows={rows} className={cx(CONTROL, 'min-h-[72px] resize-y py-[9px]', className)} {...rest} {...control} />
+  );
+}
+
+export interface CheckboxProps extends Omit<ComponentProps<'input'>, 'type' | 'children'> {
+  /** Text next to the box. Omit only when `aria-label` is given (a checkbox in a table row). */
+  children?: ReactNode;
+}
+
+export function Checkbox({ children, className, ...rest }: CheckboxProps) {
+  const box = <input type="checkbox" className="mt-[2px] h-[18px] w-[18px] flex-none accent-accent" {...rest} />;
+  if (!children) return box;
+  return (
+    <label className={cx('flex cursor-pointer items-start gap-[10px] text-[14px]', className)}>
+      {box}
+      <span>{children}</span>
+    </label>
+  );
+}
+
+/** The prototype's two-column form grid; one column on phones. Give a child `col-span-full` to span both. */
+export function FieldGrid({ className, ...rest }: ComponentProps<'div'>) {
+  return <div className={cx('grid grid-cols-2 gap-[14px] max-[600px]:grid-cols-1', className)} {...rest} />;
+}

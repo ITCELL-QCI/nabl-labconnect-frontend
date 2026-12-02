@@ -1,0 +1,211 @@
+@import "tailwindcss";
+
+/*
+ * Design tokens, copied from Lab_Connect_Prototype.html (same names, same values).
+ * Light is the default. Dark applies when the system asks for it, unless the user
+ * forced light with data-theme="light"; data-theme="dark" forces dark.
+ * Components never use raw hex values: they use the Tailwind utilities that the
+ * @theme block below derives from these variables (bg-surface, text-muted, ...).
+ */
+:root {
+  --bg: #F3F6FB;
+  --surface: #FFFFFF;
+  --surface-2: #F5F8FD;
+  --ink: #0F1B2D;
+  --muted: #55657A;
+  --line: #D8E1EE;
+  --accent: #1A56C4;
+  --accent-ink: #FFFFFF;
+  --accent-soft: #E6EEFC;
+  --brand: #1747A6;
+  --gold: #8A5E00;
+  --gold-soft: #FAF0D6;
+  --good: #1D7738;
+  --good-soft: #E2F2E7;
+  --warn: #9C5A00;
+  --warn-soft: #FBEED7;
+  --bad: #B42318;
+  --bad-soft: #FBE3E0;
+  --info: #2156A3;
+  --info-soft: #E3EBF8;
+  --scrim: rgba(14, 22, 30, .45);
+  color-scheme: light;
+}
+
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --bg: #0B1220;
+    --surface: #111B2D;
+    --surface-2: #16223A;
+    --ink: #E6EDF7;
+    --muted: #9AABC2;
+    --line: #24334D;
+    --accent: #6FA3F7;
+    --accent-ink: #06173A;
+    --accent-soft: #15264A;
+    --brand: #12306A;
+    --gold: #E2B551;
+    --gold-soft: #2D2614;
+    --good: #5DC37E;
+    --good-soft: #14291B;
+    --warn: #F0A43C;
+    --warn-soft: #2E2312;
+    --bad: #F37A6F;
+    --bad-soft: #341B19;
+    --info: #82AAEB;
+    --info-soft: #17223A;
+    --scrim: rgba(0, 0, 0, .6);
+    color-scheme: dark;
+  }
+}
+
+:root[data-theme="dark"] {
+  --bg: #0B1220;
+  --surface: #111B2D;
+  --surface-2: #16223A;
+  --ink: #E6EDF7;
+  --muted: #9AABC2;
+  --line: #24334D;
+  --accent: #6FA3F7;
+  --accent-ink: #06173A;
+  --accent-soft: #15264A;
+  --brand: #12306A;
+  --gold: #E2B551;
+  --gold-soft: #2D2614;
+  --good: #5DC37E;
+  --good-soft: #14291B;
+  --warn: #F0A43C;
+  --warn-soft: #2E2312;
+  --bad: #F37A6F;
+  --bad-soft: #341B19;
+  --info: #82AAEB;
+  --info-soft: #17223A;
+  --scrim: rgba(0, 0, 0, .6);
+  color-scheme: dark;
+}
+
+/* Drop Tailwind's stock palette so only the tokens can be used as colours. */
+@theme {
+  --color-*: initial;
+  --color-white: #fff;
+  --color-black: #000;
+  --color-transparent: transparent;
+  --color-current: currentColor;
+}
+
+/* Token -> utility mapping. `inline` makes utilities reference the variable, so they follow the theme. */
+@theme inline {
+  --color-bg: var(--bg);
+  --color-surface: var(--surface);
+  --color-surface-2: var(--surface-2);
+  --color-ink: var(--ink);
+  --color-muted: var(--muted);
+  --color-line: var(--line);
+  --color-accent: var(--accent);
+  --color-accent-ink: var(--accent-ink);
+  --color-accent-soft: var(--accent-soft);
+  --color-brand: var(--brand);
+  --color-gold: var(--gold);
+  --color-gold-soft: var(--gold-soft);
+  --color-good: var(--good);
+  --color-good-soft: var(--good-soft);
+  --color-warn: var(--warn);
+  --color-warn-soft: var(--warn-soft);
+  --color-bad: var(--bad);
+  --color-bad-soft: var(--bad-soft);
+  --color-info: var(--info);
+  --color-info-soft: var(--info-soft);
+  --color-scrim: var(--scrim);
+  --font-sans: var(--font-plex), system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --animate-rise: rise .35s ease-out;
+
+  @keyframes rise {
+    from {
+      transform: translateY(4px);
+      opacity: .4;
+    }
+    to {
+      transform: none;
+      opacity: 1;
+    }
+  }
+}
+
+@layer base {
+  :root {
+    padding-top: env(safe-area-inset-top, 0px);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  html {
+    scroll-padding-top: calc(64px + env(safe-area-inset-top, 0px));
+  }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--ink);
+    font-family: var(--font-sans);
+    font-size: 15px;
+    line-height: 1.5;
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+  /* Paints the notch area in the brand colour, as the prototype does. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0 0 auto;
+    height: env(safe-area-inset-top, 0px);
+    z-index: 30;
+    background: var(--brand);
+  }
+  h1,
+  h2,
+  h3 {
+    margin: 0;
+    line-height: 1.25;
+    letter-spacing: -.01em;
+    font-weight: 600;
+  }
+  h1 {
+    font-size: 26px;
+  }
+  h2 {
+    font-size: 19px;
+  }
+  h3 {
+    font-size: 15px;
+  }
+  a {
+    color: var(--accent);
+    text-decoration: underline;
+  }
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+  button:not(:disabled),
+  [role="button"]:not(:disabled) {
+    cursor: pointer;
+  }
+  ::placeholder {
+    color: var(--muted);
+    opacity: .75;
+  }
+}
+
+/* Printing: only what sits inside .printable is printed (sample slips). */
+@media print {
+  body * {
+    visibility: hidden;
+  }
+  .printable,
+  .printable * {
+    visibility: visible;
+  }
+  .printable {
+    position: absolute;
+    left: 0;
+    top: 0;
+    width: 100%;
+  }
+}
