@@ -1,0 +1,59 @@
+import type { ReactNode } from 'react';
+import { KeyValue } from '@/components/ui';
+import { cx } from '@/lib/cx';
+
+export interface SampleSlipProps {
+  /** Booking code, e.g. LS-24803. The slip shows the sample reference LS-24803-S2. */
+  bookingCode: string;
+  /** 1-based position of this sample. */
+  index: number;
+  count: number;
+  batch: string;
+  item: string;
+  tests: readonly string[];
+  deliverTo: { name: string; address: string; hours: string };
+  hazard: string;
+  className?: string;
+}
+
+/** One printable slip to attach to a sample container. No QR code: the reference is read by people. */
+export function SampleSlip({ bookingCode, index, count, batch, item, tests, deliverTo, hazard, className }: SampleSlipProps) {
+  return (
+    <div className={cx('mb-3 break-inside-avoid rounded-[10px] border-[1.5px] border-dashed border-muted px-4 py-[14px]', className)}>
+      <div className="flex flex-wrap items-center justify-between gap-[10px]">
+        <span className="text-[13px] text-muted">Lab Connect sample slip</span>
+        <span className="text-[13px]">
+          {index} of {count}
+        </span>
+      </div>
+      <div className="text-[22px] font-bold tracking-[.01em]">
+        {bookingCode}-S{index}
+      </div>
+      <KeyValue
+        small
+        className="mt-2"
+        items={[
+          { label: 'Batch', value: <b>{batch}</b> },
+          { label: 'Item', value: item },
+          { label: 'Tests', value: tests.join('; ') },
+          {
+            label: 'Deliver to',
+            value: (
+              <>
+                {deliverTo.name}, {deliverTo.address}
+                <br />
+                {deliverTo.hours}
+              </>
+            ),
+          },
+          { label: 'Hazard', value: hazard },
+        ]}
+      />
+    </div>
+  );
+}
+
+/** Wraps the slips to print. Only this area appears on paper (see the print rules in globals.css). */
+export function SampleSlipSheet({ children, className }: { children: ReactNode; className?: string }) {
+  return <div className={cx('printable', className)}>{children}</div>;
+}
