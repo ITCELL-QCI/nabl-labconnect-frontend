@@ -16,6 +16,7 @@ import {
   StatusChip,
   Timeline,
 } from '@/components/booking';
+import { CertChip } from '@/components/lab';
 import { ROLE_LABEL, SideNavView, ThemeSegment, type NavBadges } from '@/components/shell';
 import {
   Banner,
@@ -25,8 +26,10 @@ import {
   Chip,
   Drawer,
   EmptyState,
+  ErrorState,
   Field,
   FieldGrid,
+  FileListUpload,
   FileUpload,
   FilterChip,
   FilterRow,
@@ -36,8 +39,10 @@ import {
   IconButton,
   Input,
   KeyValue,
+  Loading,
   Modal,
   PageHeader,
+  Pager,
   Panel,
   PanelBody,
   PanelFooter,
@@ -226,6 +231,8 @@ export function Gallery() {
   const [filter, setFilter] = useState('all');
   const [file, setFile] = useState<File | null>(null);
   const [photo, setPhoto] = useState<File | null>(null);
+  const [documents, setDocuments] = useState<File[]>([]);
+  const [page, setPage] = useState(2);
   const [rejectReason, setRejectReason] = useState('');
   const [rejectError, setRejectError] = useState<string | null>(null);
   const closeModal = () => setModal('none');
@@ -512,6 +519,9 @@ export function Gallery() {
               <Field label="Intake photo" optional>
                 <FileUpload value={photo} onChange={setPhoto} kinds={['image', 'pdf']} maxBytes={5 * 1024 * 1024} />
               </Field>
+              <Field label="Supporting documents" optional hint="Several files, one after another.">
+                <FileListUpload value={documents} onChange={setDocuments} kinds={['pdf', 'image']} maxFiles={3} />
+              </Field>
               <Checkbox defaultChecked>Seal intact</Checkbox>
               <Checkbox>Quantity matches the booking</Checkbox>
               <Input disabled defaultValue="HT-2611-07 (batch cannot be edited after dispatch)" aria-label="Batch" />
@@ -547,6 +557,27 @@ export function Gallery() {
           >
             Bookings you make appear in this list.
           </EmptyState>
+        </Panel>
+        <Panel>
+          <Loading />
+        </Panel>
+        <Panel>
+          <ErrorState title="Could not load your tests" onRetry={() => toast('Trying again')}>
+            Could not reach the server. Check your connection and try again.
+          </ErrorState>
+        </Panel>
+        <Panel>
+          <PanelBody>A paged list ends with a pager; it is hidden when everything fits on one page.</PanelBody>
+          <Pager page={page} pageSize={20} total={57} onPage={setPage} />
+        </Panel>
+        <Panel>
+          <PanelBody>
+            <Row>
+              <CertChip lab={{ nablCertNo: 'TC-7781', validTo: '2099-08-14', accreditationStatus: 'active' }} />
+              <CertChip lab={{ nablCertNo: 'TC-4417', validTo: '2020-01-10', accreditationStatus: 'active' }} />
+              <CertChip lab={{ nablCertNo: 'TC-2205', validTo: '2099-02-01', accreditationStatus: 'suspended' }} />
+            </Row>
+          </PanelBody>
         </Panel>
       </Section>
 

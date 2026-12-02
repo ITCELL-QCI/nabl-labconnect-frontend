@@ -2,7 +2,7 @@
 
 The Next.js frontend of Lab Connect, a marketplace for booking NABL-accredited lab tests. This repo is one of two: the API lives in `../lab-connect-api`. The plan, locked decisions and the design reference (`Lab_Connect_Prototype.html`) are in the parent folder.
 
-Current state: phase F0 (foundation). Design tokens, component library, app shell, route skeleton and contract sync are in place. There is no real sign-in and no API calls yet.
+Current state: phases F0 to F2. On top of the foundation (design tokens, component library, app shell, contract sync) the app has the typed API client, real sessions, login, buyer sign-up, set-password, the lab application with its admin review, the lab profile, and bank account verification by the admin. The remaining pages are placeholders that name the phase which builds them.
 
 ## Setup
 
@@ -47,7 +47,7 @@ src/
 ├── app/
 │   ├── layout.tsx             font, theme script, Query and Toast providers
 │   ├── globals.css            design tokens and their Tailwind mapping
-│   ├── (public)/              login, signup, join, verify, shared/[token]
+│   ├── (public)/              login, signup, set-password, join, verify, shared/[token]
 │   ├── (buyer)/               search, labs/[id], labs/[id]/book, bookings, reports
 │   ├── (lab)/lab/             requests, bookings, intake, testing, profile, payouts
 │   ├── (admin)/admin/         overview, bookings, labs, applications, disputes, refunds, ledger, settings, audit-log
@@ -55,23 +55,30 @@ src/
 │   └── dev/components/        component showcase (+ /booking and /search inside the app shell)
 ├── components/
 │   ├── ui/                    Button, IconButton, Chip, Panel, Modal, Drawer, Field + inputs, SegmentedControl,
-│   │                          FilterChip, Table, Banner, Toast, EmptyState, Stat, KeyValue, FileUpload, Icon, PageHeader
-│   ├── shell/                 TopBar, SideNav, TabBar, AppShell, PublicShell, ThemeSwitch, nav.ts (per-role items)
+│   │                          FilterChip, Table, Pager, Banner, Toast, EmptyState, Loading, ErrorState, Stat, KeyValue,
+│   │                          FileUpload, FileListUpload, Icon, PageHeader
+│   ├── shell/                 TopBar, SideNav, TabBar, AppShell, PublicShell, RoleShell, SessionShell, ThemeSwitch, nav.ts
+│   ├── lab/                   CertChip (accreditation chip) and its rules
 │   └── booking/               StatusChip, ProgressTrack, MiniTrack, BookingRow, NextActionBox, Timeline,
 │                              PriceBreakdown, SampleSlip, status.ts (label and tone per status)
+├── features/                  one folder per area: query hooks (hooks.ts), form logic (forms.ts) and screens
+│   ├── auth/                  login, sign-up, set-password, sign-out, demo accounts
+│   ├── files/                 upload, open through a signed link, FileRow
+│   ├── lab-application/       /join form, admin list, detail and review
+│   ├── lab-profile/           details, request form, tests, slots, holidays, bank account
+│   └── admin-labs/            labs table with bank account verification
 └── lib/
-    ├── api.ts                 typed fetch wrapper and ApiError
+    ├── api.ts                 callApi(): the typed client built on the contract's ROUTES; ApiError
+    ├── api-server.ts          serverApi(): the same call from a server component, with the visitor's cookies
+    ├── forms.ts               contractResolver and helpers that connect React Hook Form to contract schemas
+    ├── form-testing.ts        helpers for resolver unit tests
     ├── format.ts              INR, dates in Asia/Kolkata, time left
-    ├── query-provider.tsx     TanStack Query client
-    ├── routes.ts              role homes and which role may open which path
-    ├── session.ts             getSession() (server): the seam phase F1 fills in
-    ├── dev-session.ts         TEMPORARY dev role cookie; deleted in phase F1
+    ├── query-provider.tsx     TanStack Query client; sends the visitor to /login when the session has ended
+    ├── routes.ts              role homes, the lc_role cookie, and which role may open which path
+    ├── session.ts             getSession() and requireSession() (server)
+    ├── session-context.tsx    useSession() for client components
     └── theme.ts, theme-init.ts  auto/light/dark choice
 ```
-
-`features/` (API calls, query hooks and forms per area) is added from phase F1 on.
-
-Every page other than `/login` and `/dev/components*` is a placeholder that names the phase which builds it.
 
 ## Design tokens and Tailwind
 
@@ -112,14 +119,38 @@ The API repo's `src/contract/` is the single source of truth for enums, Zod sche
 - `src/contract/` is committed. To change the contract, edit it in the API repo, then sync; a breaking change goes in together with the matching web change.
 - App code imports the contract only as `import { ... } from '@/contract'`. ESLint refuses deep or relative imports into the folder and does not lint the generated files.
 
-## Roles and the temporary dev sign-in
+## Calling the API
 
-There are three roles (`buyer`, `lab`, `admin`, from the contract). `src/lib/routes.ts` says which role may open which path; `src/proxy.ts` redirects accordingly, and `src/components/shell/nav.ts` holds each role's navigation.
+Every call goes through `callApi` in `src/lib/api.ts`. It takes a route key from the contract's `ROUTES` and that route's typed `params`, `query` and `body`, and resolves to the typed response:
 
-Phase F0 has no authentication. The "Demo accounts" buttons on `/login` set a plain cookie (`lc_dev_role`) and the app treats it as the signed-in role. This is not security. The whole mechanism is `src/lib/dev-session.ts`; its header lists the four call sites phase F1 replaces with real sessions.
+```ts
+const tests = await callApi('labTestsList', { query: { page: 1 } });
+await callApi('labTestsUpdate', { params: { id }, body: { pricePaise: 85000 } });
+const file = await callApi('fileUpload', { body: { kind: 'application_form' }, file }); // multipart
+```
+
+- In the browser the session cookie travels with `credentials: 'include'`. In a server component use `serverApi` from `src/lib/api-server.ts`, which forwards the request's `Cookie` header (it must run inside `<Suspense>`).
+- A failure throws `ApiError` with the contract's `code`, `message`, `details` and the HTTP status. `validationIssues(error)` gives the field messages of a `VALIDATION_FAILED` answer.
+- In development the client warns in the console when an answer does not match the contract's response schema.
+- Components do not call `callApi` directly: each feature has query and mutation hooks in `src/features/<area>/hooks.ts`.
+
+## Sessions and roles
+
+There are three roles (`buyer`, `lab`, `admin`, from the contract). The API sets two cookies at login: `lc_session` (httpOnly, the session) and `lc_role` (readable, a routing hint).
+
+- `src/proxy.ts` reads `lc_role` and redirects each visitor to the area the role may open (`src/lib/routes.ts`). This is a convenience, not security.
+- The layout of every signed-in area (`RoleShell`, and `SessionShell required` for the shared booking page) confirms the session with `GET /auth/me` through `requireSession()` and redirects to `/login` when there is none, or to the user's own home when the role does not match. The top bar shows the user's name, role and organisation from that answer; client components read it with `useSession()`.
+- Sign out calls `POST /auth/logout`. When any call made from a signed-in page answers `UNAUTHENTICATED`, the browser is sent to `/login`.
+- `/login` lists the seeded demo accounts (password `demo123`) outside production builds; choosing one fills the form.
+
+## Forms
+
+A form keeps what its inputs hold (strings, booleans). A pure `toBody` function in the feature's `forms.ts` turns those values into the request body, and `contractResolver(schema, toBody)` validates that body with the contract's Zod schema (through `zodResolver`), so the browser applies the API's rules. Field names equal body paths, which is how messages find their inputs. `applyApiError` puts the API's field messages on the inputs and returns the message to show for the form as a whole. These functions are unit tested without a browser (`forms.test.ts`).
+
+Money inputs hold rupees as text and are converted with `rupeesToPaise`; an empty price is `null` ("price on request").
 
 ## Conventions
 
 - Money is integer paise; show it with `formatINR`. Dates are shown in Asia/Kolkata with `formatDate` and `formatDateTime`. Deadlines use `timeLeft`.
-- API calls go through `api` in `src/lib/api.ts`; failures throw `ApiError` with the contract's `code`, `message` and `details`.
-- Forms use React Hook Form with the contract's Zod schemas through `zodResolver`.
+- API calls go through `callApi` and the feature hooks; forms use React Hook Form with the contract's Zod schemas (see above).
+- Every page handles loading (`Loading`), empty (`EmptyState`) and error (`ErrorState`) states.
