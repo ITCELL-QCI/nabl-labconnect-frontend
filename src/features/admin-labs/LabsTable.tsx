@@ -1,0 +1,200 @@
+'use client';
+
+import { useEffect, useState } from 'react';
+import type { AdminLab, BookabilityIssue } from '@/contract';
+import { CertChip } from '@/components/lab';
+import {
+  Button,
+  Chip,
+  EmptyState,
+  ErrorState,
+  FormError,
+  Input,
+  KeyValue,
+  Loading,
+  Modal,
+  Pager,
+  Panel,
+  PanelHeader,
+  Table,
+  Td,
+  Th,
+  useToast,
+} from '@/components/ui';
+import { errorMessage } from '@/lib/forms';
+import { ADMIN_LABS_PAGE_SIZE, useAdminLabs, useVerifyLabBankAccount } from './hooks';
+
+const ISSUE_LABEL: Record<BookabilityIssue, string> = {
+  no_priced_test: 'No priced test',
+  certificate_expired: 'Certificate expired',
+  accreditation_not_active: 'Accreditation not active',
+  not_accepting_bookings: 'Paused by lab',
+};
+
+function VerifyBankModal({ lab, onClose }: { lab: AdminLab; onClose: () => void }) {
+  const { toast } = useToast();
+  const verify = useVerifyLabBankAccount();
+  const account = lab.bankAccount;
+  if (!account) return null;
+  const marking = !account.verified;
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={marking ? 'Mark this bank account verified?' : 'Remove the verified mark?'}
+      footer={
+        <>
+          <Button onClick={onClose} disabled={verify.isPending}>
+            Cancel
+          </Button>
+          <Button
+            variant={marking ? 'primary' : 'danger'}
+            disabled={verify.isPending}
+            onClick={() =>
+              verify.mutate(
+                { id: lab.id, verified: marking },
+                {
+                  onSuccess: () => {
+                    toast(marking ? `Bank account of ${lab.name} verified` : `Verified mark removed for ${lab.name}`);
+                    onClose();
+                  },
+                },
+              )
+            }
+          >
+            {verify.isPending ? 'Saving…' : marking ? 'Mark verified' : 'Remove mark'}
+          </Button>
+        </>
+      }
+    >
+      <p className="text-[14px] text-muted">
+        {marking
+          ? 'Confirm you have checked these details with the lab. Payouts to the lab are possible once the account is verified.'
+          : 'The lab will not be able to take a payout until the account is verified again.'}
+      </p>
+      <KeyValue
+        items={[
+          { label: 'Lab', value: lab.name },
+          { label: 'Account holder', value: account.holderName },
+          { label: 'Account number', value: account.accountNoMasked },
+          { label: 'IFSC', value: account.ifsc },
+        ]}
+      />
+      <FormError>{verify.isError ? errorMessage(verify.error) : null}</FormError>
+    </Modal>
+  );
+}
+
+/** Every lab with its accreditation, whether buyers can book it, and its payout bank account to verify. */
+export function LabsTable() {
+  const [search, setSearch] = useState('');
+  const [q, setQ] = useState('');
+  const [page, setPage] = useState(1);
+  const [verifying, setVerifying] = useState<AdminLab | null>(null);
+  const labs = useAdminLabs(q, page);
+
+  // Search as the admin types, after a short pause.
+  useEffect(() => {
+    const timer = setTimeout(() => {
+      setQ(search.trim());
+      setPage(1);
+    }, 300);
+    return () => clearTimeout(timer);
+  }, [search]);
+
+  return (
+    <Panel aria-busy={labs.isFetching}>
+      <PanelHeader>
+        <h2 className="flex-1">Labs and bank accounts</h2>
+        <Input
+          type="search"
+          aria-label="Search labs"
+          placeholder="Name, city or certificate number"
+          className="h-9 max-w-[280px]"
+          value={search}
+          onChange={(event) => setSearch(event.target.value)}
+        />
+      </PanelHeader>
+      {labs.isPending ? (
+        <Loading />
+      ) : labs.isError ? (
+        <ErrorState title="Could not load the labs" onRetry={() => labs.refetch()}>
+          {errorMessage(labs.error)}
+        </ErrorState>
+      ) : labs.data.items.length === 0 ? (
+        <EmptyState title={q ? 'No lab matches' : 'No labs yet'}>
+          {q ? 'Try a shorter name, a city or the certificate number.' : 'Labs appear here once an application is approved.'}
+        </EmptyState>
+      ) : (
+        <>
+          <Table>
+            <thead>
+              <tr>
+                <Th>Lab</Th>
+                <Th>City</Th>
+                <Th>NABL</Th>
+                <Th>On Lab Connect</Th>
+                <Th>Bank account</Th>
+                <Th />
+              </tr>
+            </thead>
+            <tbody>
+              {labs.data.items.map((lab) => (
+                <tr key={lab.id}>
+                  <Td>
+                    {lab.name}
+                    <div className="text-[13px] text-muted">
+                      {lab.contactName} · {lab.contactEmail}
+                    </div>
+                  </Td>
+                  <Td>{lab.city}</Td>
+                  <Td>
+                    <CertChip lab={lab} />
+                  </Td>
+                  <Td>
+                    {lab.bookable ? (
+                      'Bookable'
+                    ) : (
+                      <>
+                        Not bookable
+                        <div className="text-[13px] text-muted">
+                          {lab.bookabilityIssues.map((issue) => ISSUE_LABEL[issue] ?? issue).join(', ')}
+                        </div>
+                      </>
+                    )}
+                  </Td>
+                  <Td>
+                    {lab.bankAccount ? (
+                      <>
+                        {lab.bankAccount.verified ? <Chip tone="good">Verified</Chip> : <Chip tone="warn">Not verified</Chip>}
+                        <div className="mt-1 text-[13px] text-muted">
+                          {lab.bankAccount.accountNoMasked} · {lab.bankAccount.ifsc}
+                        </div>
+                      </>
+                    ) : (
+                      <span className="text-muted">Not added</span>
+                    )}
+                  </Td>
+                  <Td num>
+                    {lab.bankAccount ? (
+                      <Button
+                        size="sm"
+                        variant={lab.bankAccount.verified ? 'default' : 'primary'}
+                        aria-label={`${lab.bankAccount.verified ? 'Remove verified mark for' : 'Verify bank account of'} ${lab.name}`}
+                        onClick={() => setVerifying(lab)}
+                      >
+                        {lab.bankAccount.verified ? 'Remove mark' : 'Verify bank account'}
+                      </Button>
+                    ) : null}
+                  </Td>
+                </tr>
+              ))}
+            </tbody>
+          </Table>
+          <Pager page={labs.data.page} pageSize={ADMIN_LABS_PAGE_SIZE} total={labs.data.total} onPage={setPage} />
+        </>
+      )}
+      {verifying ? <VerifyBankModal lab={verifying} onClose={() => setVerifying(null)} /> : null}
+    </Panel>
+  );
+}

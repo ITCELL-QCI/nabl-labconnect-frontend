@@ -1,15 +1,21 @@
 import type { Metadata } from 'next';
-import { PlaceholderPage } from '@/components/shell';
+import { PageHeader } from '@/components/ui';
+import { LabsTable } from '@/features/admin-labs/LabsTable';
 
 export const metadata: Metadata = { title: 'Labs' };
 
+/**
+ * The labs list with bank account verification (phase F2).
+ * Suspend, restore and "create lab" are added to this page in phase F8.
+ */
 export default function Page() {
   return (
-    <PlaceholderPage
-      title="Labs"
-      phase="F8"
-    >
-      All labs, with suspend and create-lab actions.
-    </PlaceholderPage>
+    <>
+      <PageHeader
+        title="Labs"
+        sub="Every lab on Lab Connect, with its accreditation and payout bank account. A lab can be paid out only after its bank account is verified here."
+      />
+      <LabsTable />
+    </>
   );
 }
