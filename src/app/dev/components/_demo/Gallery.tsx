@@ -573,9 +573,10 @@ export function Gallery() {
         <Panel>
           <PanelBody>
             <Row>
-              <CertChip lab={{ nablCertNo: 'TC-7781', validTo: '2099-08-14', accreditationStatus: 'active' }} />
-              <CertChip lab={{ nablCertNo: 'TC-4417', validTo: '2020-01-10', accreditationStatus: 'active' }} />
-              <CertChip lab={{ nablCertNo: 'TC-2205', validTo: '2099-02-01', accreditationStatus: 'suspended' }} />
+              <CertChip today="2026-12-01" lab={{ nablCertNo: 'TC-7781', validTo: '2027-08-14', accreditationStatus: 'active' }} />
+              <CertChip today="2026-12-01" lab={{ nablCertNo: 'TC-4417', validTo: '2027-01-10', accreditationStatus: 'active' }} />
+              <CertChip today="2026-12-01" lab={{ nablCertNo: 'TC-6120', validTo: '2026-04-12', accreditationStatus: 'active' }} />
+              <CertChip today="2026-12-01" lab={{ nablCertNo: 'TC-2205', validTo: '2027-02-01', accreditationStatus: 'suspended' }} />
             </Row>
           </PanelBody>
         </Panel>
