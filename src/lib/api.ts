@@ -1,13 +1,30 @@
 /**
- * Typed fetch wrapper for the Lab Connect API.
+ * The typed client for the Lab Connect API, built on the contract's route map.
  *
+ * - `callApi('labTestsUpdate', { params, body })` takes a route key from `ROUTES` plus that route's
+ *   typed params, query and body, and resolves to its typed response.
  * - Base URL comes from NEXT_PUBLIC_API_URL (http://localhost:3101/v1 locally).
- * - Requests carry the session cookie (`credentials: 'include'`).
+ * - In the browser the session cookie travels with `credentials: 'include'`. On the server use
+ *   `serverApi` from `lib/api-server.ts`, which forwards the incoming request's cookies.
+ * - A multipart route (`POST /files`) takes the binary as `file`; the body's fields become text parts.
  * - A failed request throws ApiError, which carries the contract's error body
  *   `{ code, message, details? }` plus the HTTP status.
  */
 
-import type { ApiError as ContractErrorBody, ErrorCode, ValidationDetails } from '@/contract';
+import {
+  FILE_UPLOAD_FIELD,
+  ROUTES,
+  buildPath,
+  type ApiError as ContractErrorBody,
+  type ErrorCode,
+  type RouteBodyInput,
+  type RouteDef,
+  type RouteKey,
+  type RouteParams,
+  type RouteQueryInput,
+  type RouteResponse,
+  type ValidationDetails,
+} from '@/contract';
 
 export const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? 'http://localhost:3101/v1').replace(/\/+$/, '');
 
@@ -63,28 +80,51 @@ export function validationIssues(error: unknown): Record<string, string> {
 
 type QueryValue = string | number | boolean | null | undefined | readonly (string | number)[];
 
-export interface RequestOptions {
-  /** Query string values. Arrays are sent comma-separated; null and undefined are skipped. */
-  query?: Record<string, QueryValue>;
-  /** JSON body (plain value) or a FormData for multipart uploads. */
-  body?: unknown;
-  headers?: Record<string, string>;
+type RouteOf<K extends RouteKey> = (typeof ROUTES)[K];
+type Part<K extends RouteKey, P extends string, Shape> = RouteOf<K> extends Record<P, unknown> ? Shape : unknown;
+
+/**
+ * What a call to route `K` needs: `params` when the path has placeholders, `body` when the route takes
+ * one, `file` when it is multipart, and an optional `query` when the route accepts one.
+ */
+export type CallInput<K extends RouteKey> = Part<K, 'params', { params: RouteParams<K> }> &
+  Part<K, 'query', { query?: RouteQueryInput<K> }> &
+  Part<K, 'body', { body: RouteBodyInput<K> }> &
+  Part<K, 'multipart', { file: Blob; fileName?: string }>;
+
+export interface CallOptions {
   signal?: AbortSignal;
+  /** Server only: the `Cookie` header of the incoming request, forwarded to the API. */
+  cookie?: string;
 }
 
-function buildUrl(path: string, query?: RequestOptions['query']): string {
-  const url = API_URL + (path.startsWith('/') ? path : `/${path}`);
+/** The input may be left out when the route needs neither params, body nor file. */
+type CallArgs<K extends RouteKey> = object extends CallInput<K>
+  ? [input?: CallInput<K>, options?: CallOptions]
+  : [input: CallInput<K>, options?: CallOptions];
+
+interface LooseInput {
+  params?: Record<string, string | number>;
+  query?: Record<string, QueryValue>;
+  body?: unknown;
+  file?: Blob;
+  fileName?: string;
+}
+
+/** Full URL of a route: prefix, filled path and query string. Arrays are comma-separated; empty values are skipped. */
+export function buildUrl(path: string, params?: LooseInput['params'], query?: LooseInput['query']): string {
+  const url = API_URL + buildPath(path, params);
   if (!query) return url;
-  const params = new URLSearchParams();
+  const search = new URLSearchParams();
   for (const [key, value] of Object.entries(query)) {
     if (value === null || value === undefined || value === '') continue;
     if (Array.isArray(value)) {
-      if (value.length) params.set(key, value.join(','));
+      if (value.length) search.set(key, value.join(','));
     } else {
-      params.set(key, String(value));
+      search.set(key, String(value));
     }
   }
-  const qs = params.toString();
+  const qs = search.toString();
   return qs ? `${url}?${qs}` : url;
 }
 
@@ -95,21 +135,35 @@ function isErrorBody(value: unknown): value is ApiErrorBody {
   return typeof body.code === 'string' && typeof body.message === 'string';
 }
 
-async function request<T>(method: string, path: string, options: RequestOptions = {}): Promise<T> {
-  const headers: Record<string, string> = { Accept: 'application/json', ...options.headers };
+/** The multipart form of an upload route: the binary under the contract's field name, then the text parts. */
+function buildForm(input: LooseInput): FormData {
+  const form = new FormData();
+  for (const [key, value] of Object.entries((input.body ?? {}) as Record<string, unknown>)) {
+    if (value !== undefined && value !== null) form.set(key, String(value));
+  }
+  const file = input.file as Blob;
+  const name = input.fileName ?? (file instanceof File ? file.name : undefined);
+  if (name === undefined) form.set(FILE_UPLOAD_FIELD, file);
+  else form.set(FILE_UPLOAD_FIELD, file, name);
+  return form;
+}
+
+async function send(route: RouteDef, input: LooseInput, options: CallOptions): Promise<unknown> {
+  const headers: Record<string, string> = { Accept: 'application/json' };
+  if (options.cookie) headers.Cookie = options.cookie;
   let body: BodyInit | undefined;
-  if (options.body instanceof FormData) {
-    // The browser sets the multipart Content-Type together with its boundary.
-    body = options.body;
-  } else if (options.body !== undefined) {
+  if (route.multipart) {
+    // The runtime sets the multipart Content-Type together with its boundary.
+    body = buildForm(input);
+  } else if (input.body !== undefined) {
     headers['Content-Type'] = 'application/json';
-    body = JSON.stringify(options.body);
+    body = JSON.stringify(input.body);
   }
 
   let response: Response;
   try {
-    response = await fetch(buildUrl(path, options.query), {
-      method,
+    response = await fetch(buildUrl(route.path, input.params, input.query), {
+      method: route.method,
       headers,
       body,
       credentials: 'include',
@@ -150,19 +204,25 @@ async function request<T>(method: string, path: string, options: RequestOptions 
       message: 'The server sent a response that could not be read.',
     });
   }
-  return payload as T;
+
+  if (process.env.NODE_ENV === 'development') {
+    // Development aid: say so when the API's answer has drifted from the contract. The data is still returned.
+    const check = route.response.safeParse(payload);
+    if (!check.success) {
+      console.warn(`[api] ${route.method} ${route.path}: response does not match the contract`, check.error.issues);
+    }
+  }
+  return payload;
 }
 
-type BodylessOptions = Omit<RequestOptions, 'body'>;
-
-export const api = {
-  get: <T>(path: string, options?: BodylessOptions) => request<T>('GET', path, options),
-  post: <T>(path: string, body?: unknown, options?: BodylessOptions) => request<T>('POST', path, { ...options, body }),
-  put: <T>(path: string, body?: unknown, options?: BodylessOptions) => request<T>('PUT', path, { ...options, body }),
-  patch: <T>(path: string, body?: unknown, options?: BodylessOptions) =>
-    request<T>('PATCH', path, { ...options, body }),
-  delete: <T>(path: string, options?: BodylessOptions) => request<T>('DELETE', path, options),
-  /** Multipart upload. Build the FormData with the file and any text fields. */
-  upload: <T>(path: string, form: FormData, options?: BodylessOptions) =>
-    request<T>('POST', path, { ...options, body: form }),
-};
+/**
+ * Calls one endpoint of the contract.
+ *
+ *   const tests = await callApi('labTestsList', { query: { page: 1 } });
+ *   await callApi('labTestsUpdate', { params: { id }, body: { pricePaise: 85000 } });
+ *   const file = await callApi('fileUpload', { body: { kind: 'application_form' }, file });
+ */
+export function callApi<K extends RouteKey>(key: K, ...args: CallArgs<K>): Promise<RouteResponse<K>> {
+  const [input, options] = args;
+  return send(ROUTES[key], (input ?? {}) as LooseInput, options ?? {}) as Promise<RouteResponse<K>>;
+}
