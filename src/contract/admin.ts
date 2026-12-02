@@ -1,0 +1,336 @@
+// GENERATED FILE. Do not edit.
+// Source: lab-connect-api/src/contract. Change it there, then run `pnpm contract:sync`.
+
+/**
+ * Admin: the overview, all bookings, labs, refunds, the platform ledger,
+ * settings and the audit log. Lab applications are in `lab-application.ts` and
+ * disputes in `dispute.ts`.
+ *
+ * Every admin action outside a booking (approve, suspend, settings, refund)
+ * writes an `audit_log` row; actions on a booking write a `booking_events` row.
+ */
+import { z } from 'zod';
+import { bookingListItemSchema } from './booking';
+import {
+  accreditationStatusSchema,
+  bookingCodeSchema,
+  bookingFlagSchema,
+  bookingRefSchema,
+  bpsSchema,
+  csvEnumSchema,
+  dateSchema,
+  idSchema,
+  ledgerAccountSchema,
+  ledgerEntryTypeSchema,
+  longTextSchema,
+  pageQuerySchema,
+  paginated,
+  paiseSchema,
+  queryBooleanSchema,
+  refundStatusSchema,
+  refundTriggerSchema,
+  roleSchema,
+  timestampSchema,
+} from './common';
+import { BOOKING_STATUSES, type SettingKey } from './enums';
+import { labBasicsSchema } from './lab-application';
+import { ledgerEntrySchema } from './lab-money';
+import { bookabilityIssueSchema } from './lab-profile';
+
+/* ---------- overview ---------- */
+
+/** `GET /admin/overview` response: the operations dashboard. */
+export const adminOverviewSchema = z.object({
+  counts: z.object({
+    /** `REQUESTED` and `COUNTERED`. */
+    awaitingReply: z.int().min(0),
+    /** `ACCEPTED`. */
+    awaitingPayment: z.int().min(0),
+    /** `PAID`, `SHIPPED`, `AWAITING_DROP`, `DEVIATION_PENDING`. */
+    sampleOnItsWay: z.int().min(0),
+    /** `IN_TESTING`. */
+    inTesting: z.int().min(0),
+    /** `RELEASED`, `DISPUTED`, `CLOSED`. */
+    reportsReleased: z.int().min(0),
+    /** Bookings that are disputed or carry a flag. */
+    exceptions: z.int().min(0),
+    pendingLabApplications: z.int().min(0),
+    pendingRefunds: z.int().min(0),
+    openDisputes: z.int().min(0),
+  }),
+  /** Up to 20 disputed or flagged bookings, last changed first. */
+  exceptions: z.array(bookingListItemSchema),
+  /** Open requests by reply deadline, soonest first (up to 20). */
+  replyTimers: z.array(
+    z.object({
+      bookingId: idSchema,
+      bookingCode: bookingCodeSchema,
+      labName: z.string(),
+      labRespondBy: timestampSchema,
+    }),
+  ),
+  /** The latest 10 booking events across the platform. */
+  recentActivity: z.array(
+    z.object({
+      bookingId: idSchema,
+      bookingCode: bookingCodeSchema,
+      text: z.string(),
+      actorName: z.string(),
+      createdAt: timestampSchema,
+    }),
+  ),
+});
+export type AdminOverview = z.infer<typeof adminOverviewSchema>;
+
+/* ---------- bookings ---------- */
+
+/** `GET /admin/bookings` query. Last changed first. The response is the same envelope as `GET /bookings`. */
+export const listAdminBookingsQuerySchema = pageQuerySchema.extend({
+  /** Matches booking code, item, batch, buyer and lab name. */
+  q: z.string().trim().max(200).optional(),
+  status: csvEnumSchema(BOOKING_STATUSES).optional(),
+  /** Only bookings with (or without) any flag. */
+  flagged: queryBooleanSchema.optional(),
+  labSiteId: idSchema.optional(),
+  buyerOrgId: idSchema.optional(),
+});
+export type ListAdminBookingsQuery = z.infer<typeof listAdminBookingsQuerySchema>;
+
+/**
+ * `POST /admin/bookings/:id/cancel`: cancels a booking in `PAID`, `SHIPPED`,
+ * `AWAITING_DROP`, `DEVIATION_PENDING` or `IN_TESTING` with a full refund.
+ * Responds with the booking detail.
+ */
+export const adminCancelBookingBodySchema = z.object({
+  reason: longTextSchema,
+});
+export type AdminCancelBookingBody = z.infer<typeof adminCancelBookingBodySchema>;
+
+/**
+ * `POST /admin/bookings/:id/clear-flags`: marks flags resolved. Without `flags`
+ * every flag on the booking is cleared. Responds with the booking detail.
+ */
+export const clearFlagsBodySchema = z.object({
+  flags: z.array(bookingFlagSchema).min(1).optional(),
+  note: longTextSchema.optional(),
+});
+export type ClearFlagsBody = z.infer<typeof clearFlagsBodySchema>;
+
+/* ---------- labs ---------- */
+
+/** A lab in the admin's list. */
+export const adminLabSchema = z.object({
+  id: idSchema,
+  orgId: idSchema,
+  name: z.string(),
+  city: z.string(),
+  nablCertNo: z.string(),
+  validFrom: dateSchema,
+  validTo: dateSchema,
+  accreditationStatus: accreditationStatusSchema,
+  acceptingBookings: z.boolean(),
+  bookable: z.boolean(),
+  bookabilityIssues: z.array(bookabilityIssueSchema),
+  ratingAvg: z.number().nullable(),
+  ratingCount: z.int().min(0),
+  /** The lab's one user. */
+  contactName: z.string(),
+  contactEmail: z.string(),
+  contactPhone: z.string().nullable(),
+  /** Bookings that are not an exit and not `CLOSED`. */
+  openBookingCount: z.int().min(0),
+  createdAt: timestampSchema,
+});
+export type AdminLab = z.infer<typeof adminLabSchema>;
+
+/** `GET /admin/labs` query. By name. */
+export const listAdminLabsQuerySchema = pageQuerySchema.extend({
+  /** Matches name, city and certificate number. */
+  q: z.string().trim().max(200).optional(),
+  accreditationStatus: accreditationStatusSchema.optional(),
+  bookable: queryBooleanSchema.optional(),
+});
+export type ListAdminLabsQuery = z.infer<typeof listAdminLabsQuerySchema>;
+
+export const adminLabListSchema = paginated(adminLabSchema);
+export type AdminLabList = z.infer<typeof adminLabListSchema>;
+
+/**
+ * `POST /admin/labs`: the admin creates a lab directly, with the same basic
+ * fields as an application but no PDF. Creates the organisation, the site and
+ * the lab user (`invited`), and emails the set-password link.
+ */
+export const createAdminLabBodySchema = labBasicsSchema;
+export type CreateAdminLabBody = z.infer<typeof createAdminLabBodySchema>;
+
+/**
+ * `POST /admin/labs/:id/suspend`: sets the accreditation status to `suspended`.
+ * The lab stops being bookable and each of its open bookings (not an exit, not
+ * `CLOSED`) gets the `accreditation` flag, so it shows among the admin's
+ * exceptions to be decided one by one. Already suspended is
+ * `LAB_ALREADY_SUSPENDED`. `POST /admin/labs/:id/restore` sets the status back
+ * to `active`; it does not clear flags.
+ */
+export const suspendLabBodySchema = z.object({
+  reason: longTextSchema,
+});
+export type SuspendLabBody = z.infer<typeof suspendLabBodySchema>;
+
+/* ---------- refunds ---------- */
+
+/** A refund in the admin's list. */
+export const adminRefundSchema = z.object({
+  id: idSchema,
+  booking: bookingRefSchema,
+  buyerOrgName: z.string(),
+  labName: z.string(),
+  /** The rule that created it. */
+  trigger: refundTriggerSchema,
+  /** The cancel or rejection reason typed by whoever caused it. */
+  note: z.string().nullable(),
+  amountPaise: paiseSchema,
+  feeWithheldPaise: paiseSchema,
+  status: refundStatusSchema,
+  /** The gateway's refund reference once processed. */
+  gatewayRef: z.string().nullable(),
+  processedByName: z.string().nullable(),
+  createdAt: timestampSchema,
+  processedAt: timestampSchema.nullable(),
+});
+export type AdminRefund = z.infer<typeof adminRefundSchema>;
+
+/** `GET /admin/refunds` query. Pending first, oldest first. */
+export const listRefundsQuerySchema = pageQuerySchema.extend({
+  status: refundStatusSchema.optional(),
+});
+export type ListRefundsQuery = z.infer<typeof listRefundsQuerySchema>;
+
+export const adminRefundListSchema = paginated(adminRefundSchema);
+export type AdminRefundList = z.infer<typeof adminRefundListSchema>;
+
+/* ---------- ledger ---------- */
+
+/** A ledger line in the admin's view: the lab's view plus whose lab it belongs to. */
+export const adminLedgerEntrySchema = ledgerEntrySchema.extend({
+  labSiteId: idSchema.nullable(),
+  labName: z.string().nullable(),
+});
+export type AdminLedgerEntry = z.infer<typeof adminLedgerEntrySchema>;
+
+/** `GET /admin/ledger` query. Newest first. */
+export const listAdminLedgerQuerySchema = pageQuerySchema.extend({
+  account: ledgerAccountSchema.optional(),
+  type: ledgerEntryTypeSchema.optional(),
+  labSiteId: idSchema.optional(),
+  bookingId: idSchema.optional(),
+  from: dateSchema.optional(),
+  to: dateSchema.optional(),
+});
+export type ListAdminLedgerQuery = z.infer<typeof listAdminLedgerQuerySchema>;
+
+/**
+ * `GET /admin/ledger` response: the list envelope plus platform-wide totals for
+ * the stat tiles. The totals ignore the filters and paging.
+ */
+export const adminLedgerSchema = paginated(adminLedgerEntrySchema).extend({
+  summary: z.object({
+    /** All captured payments. */
+    collectedPaise: paiseSchema,
+    /** Balance of `lab_pending` across labs: held until reports are released. */
+    labPendingPaise: paiseSchema,
+    /** Balance of `lab_available` across labs: released, not yet disbursed. */
+    labAvailablePaise: paiseSchema,
+    /** Payouts that are `processing` or `paid`. */
+    paidOutPaise: paiseSchema,
+    /** Refunds already processed. */
+    refundedPaise: paiseSchema,
+    /** Refunds waiting to be processed. */
+    refundPendingPaise: paiseSchema,
+    /** Balance of the `platform` account: fees and commission, less refunds. */
+    platformRevenuePaise: paiseSchema,
+    /** Balance of the `tax` account: GST on the platform fee. */
+    taxPaise: paiseSchema,
+  }),
+});
+export type AdminLedger = z.infer<typeof adminLedgerSchema>;
+
+/* ---------- settings ---------- */
+
+/**
+ * `GET /admin/settings` response and `PUT /admin/settings` body: every platform
+ * setting. PUT replaces all of them. Rates may be 0. New values apply to
+ * bookings requested afterwards; existing bookings keep the rates they copied.
+ */
+export const settingsSchema = z.object({
+  gstRateBps: bpsSchema,
+  platformFeeRateBps: bpsSchema,
+  commissionRateBps: bpsSchema,
+  cancellationFeeRateBps: bpsSchema,
+  intakeHandlingFeeRateBps: bpsSchema,
+  labResponseWorkingHours: z.int().min(1).max(72),
+  counterResponseHours: z.int().min(1).max(168),
+  paymentWindowHours: z.int().min(1).max(168),
+  disputeWindowDays: z.int().min(1).max(90),
+  notDispatchedFlagDays: z.int().min(1).max(30),
+  notArrivedFlagWorkingDays: z.int().min(1).max(30),
+  slotHoldMinutes: z.int().min(1).max(120),
+  sweepIntervalMinutes: z.int().min(1).max(60),
+  /**
+   * The lab application PDF template: an upload of kind
+   * `lab_application_template`. `null` when none is set.
+   */
+  labApplicationTemplateFileId: idSchema.nullable(),
+});
+export type Settings = z.infer<typeof settingsSchema>;
+
+/** Which field of `settingsSchema` holds each `platform_settings` key. */
+export const SETTING_FIELDS = {
+  gst_rate_bps: 'gstRateBps',
+  platform_fee_rate_bps: 'platformFeeRateBps',
+  commission_rate_bps: 'commissionRateBps',
+  cancellation_fee_rate_bps: 'cancellationFeeRateBps',
+  intake_handling_fee_rate_bps: 'intakeHandlingFeeRateBps',
+  lab_response_working_hours: 'labResponseWorkingHours',
+  counter_response_hours: 'counterResponseHours',
+  payment_window_hours: 'paymentWindowHours',
+  dispute_window_days: 'disputeWindowDays',
+  not_dispatched_flag_days: 'notDispatchedFlagDays',
+  not_arrived_flag_working_days: 'notArrivedFlagWorkingDays',
+  slot_hold_minutes: 'slotHoldMinutes',
+  sweep_interval_minutes: 'sweepIntervalMinutes',
+  lab_application_template_key: 'labApplicationTemplateFileId',
+} as const satisfies Record<SettingKey, keyof Settings>;
+
+/* ---------- audit log ---------- */
+
+export const auditLogEntrySchema = z.object({
+  id: idSchema,
+  actorId: idSchema,
+  actorName: z.string(),
+  actorRole: roleSchema,
+  /** Dotted verb, e.g. `lab_application.approve`, `lab.suspend`, `settings.update`, `refund.process`. */
+  action: z.string(),
+  /** The table the target lives in, e.g. `lab_sites`. */
+  targetType: z.string(),
+  targetId: z.string().nullable(),
+  /** The changed fields before the action; `null` for a creation. */
+  before: z.record(z.string(), z.unknown()).nullable(),
+  /** The changed fields after the action. */
+  after: z.record(z.string(), z.unknown()).nullable(),
+  createdAt: timestampSchema,
+});
+export type AuditLogEntry = z.infer<typeof auditLogEntrySchema>;
+
+/** `GET /admin/audit-log` query. Newest first. */
+export const listAuditLogQuerySchema = pageQuerySchema.extend({
+  actorId: idSchema.optional(),
+  action: z.string().trim().min(1).max(100).optional(),
+  targetType: z.string().trim().min(1).max(100).optional(),
+  targetId: z.string().trim().min(1).max(100).optional(),
+  from: dateSchema.optional(),
+  to: dateSchema.optional(),
+});
+export type ListAuditLogQuery = z.infer<typeof listAuditLogQuerySchema>;
+
+export const auditLogSchema = paginated(auditLogEntrySchema);
+export type AuditLog = z.infer<typeof auditLogSchema>;

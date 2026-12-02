@@ -1,0 +1,218 @@
+// GENERATED FILE. Do not edit.
+// Source: lab-connect-api/src/contract. Change it there, then run `pnpm contract:sync`.
+
+/**
+ * Enums shared by the API, the database schema and the web app.
+ * The Prisma schema must use exactly these values. Change them here first.
+ */
+
+export const ROLES = ['buyer', 'lab', 'admin'] as const;
+export type Role = (typeof ROLES)[number];
+
+export const ORG_TYPES = ['buyer', 'lab'] as const;
+export type OrgType = (typeof ORG_TYPES)[number];
+
+export const USER_STATUSES = ['active', 'invited', 'disabled'] as const;
+export type UserStatus = (typeof USER_STATUSES)[number];
+
+export const LAB_APPLICATION_STATUSES = ['pending', 'approved', 'rejected'] as const;
+export type LabApplicationStatus = (typeof LAB_APPLICATION_STATUSES)[number];
+
+export const ACCREDITATION_STATUSES = ['active', 'suspended', 'withdrawn'] as const;
+export type AccreditationStatus = (typeof ACCREDITATION_STATUSES)[number];
+
+/**
+ * Added by the contract. Why a lab is listed but cannot be booked (DIAGRAMS section 8).
+ * A lab is bookable when this list is empty.
+ */
+export const BOOKABILITY_ISSUES = [
+  'no_priced_test',
+  'certificate_expired',
+  'accreditation_not_active',
+  'not_accepting_bookings',
+] as const;
+export type BookabilityIssue = (typeof BOOKABILITY_ISSUES)[number];
+
+/** Working states first, then the five exits. */
+export const BOOKING_STATUSES = [
+  'REQUESTED',
+  'COUNTERED',
+  'ACCEPTED',
+  'PAID',
+  'SHIPPED',
+  'AWAITING_DROP',
+  'DEVIATION_PENDING',
+  'IN_TESTING',
+  'RELEASED',
+  'DISPUTED',
+  'CLOSED',
+  'REJECTED',
+  'EXPIRED',
+  'WITHDRAWN',
+  'CANCELLED',
+  'INTAKE_REJECTED',
+] as const;
+export type BookingStatus = (typeof BOOKING_STATUSES)[number];
+
+export const BOOKING_EXIT_STATUSES = [
+  'REJECTED',
+  'EXPIRED',
+  'WITHDRAWN',
+  'CANCELLED',
+  'INTAKE_REJECTED',
+] as const satisfies readonly BookingStatus[];
+
+export const HAZARD_CLASSES = ['none', 'flammable', 'corrosive', 'toxic', 'other'] as const;
+export type HazardClass = (typeof HAZARD_CLASSES)[number];
+
+export const DISPATCH_MODES = ['in_person', 'courier'] as const;
+export type DispatchMode = (typeof DISPATCH_MODES)[number];
+
+export const COUNTER_STATUSES = ['pending', 'accepted', 'declined', 'expired'] as const;
+export type CounterStatus = (typeof COUNTER_STATUSES)[number];
+
+export const INTAKE_OUTCOMES = ['accepted', 'deviation', 'rejected'] as const;
+export type IntakeOutcome = (typeof INTAKE_OUTCOMES)[number];
+
+/** Keys of the intake checklist; each is true when the check passed. */
+export const INTAKE_CHECKS = ['seal', 'quantity', 'container', 'legible', 'condition'] as const;
+export type IntakeCheck = (typeof INTAKE_CHECKS)[number];
+
+export const REJECT_REASONS = [
+  'no_capacity',
+  'not_applicable',
+  'insufficient_info',
+  'hazardous',
+  'equipment_down',
+  'other',
+] as const;
+export type RejectReason = (typeof REJECT_REASONS)[number];
+
+export const CANCELLED_BY = ['buyer', 'lab', 'admin', 'system'] as const;
+export type CancelledBy = (typeof CANCELLED_BY)[number];
+
+export const BOOKING_FLAGS = ['not_dispatched', 'not_arrived', 'accreditation'] as const;
+export type BookingFlag = (typeof BOOKING_FLAGS)[number];
+
+/**
+ * `draft` (added by the contract): uploaded by the lab but not yet released, so
+ * invisible to the buyer and to the verify page. Release turns every draft of the
+ * booking into `released`.
+ */
+export const REPORT_STATUSES = ['released', 'superseded', 'draft'] as const;
+export type ReportStatus = (typeof REPORT_STATUSES)[number];
+
+export const ATTACHMENT_KINDS = [
+  'application_form',
+  'application_doc',
+  'request_form_template',
+  'test_request_form',
+  'booking_doc',
+  'intake_photo',
+] as const;
+export type AttachmentKind = (typeof ATTACHMENT_KINDS)[number];
+
+/**
+ * Added by the contract. Every kind `POST /files` accepts: the attachment kinds plus
+ * two files that are not attachments of an application, lab, booking or intake:
+ * a report PDF (becomes `reports.pdf_key`) and the platform's lab application
+ * template (becomes the `lab_application_template_key` setting).
+ */
+export const FILE_KINDS = [...ATTACHMENT_KINDS, 'report_pdf', 'lab_application_template'] as const;
+export type FileKind = (typeof FILE_KINDS)[number];
+
+export const ATTACHMENT_OWNER_TYPES = ['lab_application', 'lab_site', 'booking', 'intake'] as const;
+export type AttachmentOwnerType = (typeof ATTACHMENT_OWNER_TYPES)[number];
+
+export const PAYMENT_METHODS = ['upi', 'card', 'netbanking', 'neft_rtgs'] as const;
+export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
+
+export const PAYMENT_STATUSES = ['created', 'captured', 'failed'] as const;
+export type PaymentStatus = (typeof PAYMENT_STATUSES)[number];
+
+export const WEBHOOK_EVENT_STATUSES = ['received', 'processed', 'ignored'] as const;
+export type WebhookEventStatus = (typeof WEBHOOK_EVENT_STATUSES)[number];
+
+export const LEDGER_ACCOUNTS = ['lab_pending', 'lab_available', 'platform', 'tax'] as const;
+export type LedgerAccount = (typeof LEDGER_ACCOUNTS)[number];
+
+export const LEDGER_ENTRY_TYPES = [
+  'payment',
+  'completion_release',
+  'commission',
+  'refund',
+  'payout',
+] as const;
+export type LedgerEntryType = (typeof LEDGER_ENTRY_TYPES)[number];
+
+export const PAYOUT_STATUSES = ['processing', 'paid', 'failed'] as const;
+export type PayoutStatus = (typeof PAYOUT_STATUSES)[number];
+
+export const REFUND_STATUSES = ['pending', 'processed'] as const;
+export type RefundStatus = (typeof REFUND_STATUSES)[number];
+
+/**
+ * Added by the contract. The four rows of the refund table in PLAN A5. Stored in
+ * `refunds.reason`. `intake_rejected` covers both "rejected at intake" and
+ * "deviation declined".
+ */
+export const REFUND_TRIGGERS = ['buyer_cancel', 'lab_cancel', 'intake_rejected', 'admin_cancel'] as const;
+export type RefundTrigger = (typeof REFUND_TRIGGERS)[number];
+
+export const INVOICE_TYPES = ['proforma', 'lab_tax', 'platform_fee'] as const;
+export type InvoiceType = (typeof INVOICE_TYPES)[number];
+
+export const DISPUTE_STATUSES = ['open', 'closed'] as const;
+export type DisputeStatus = (typeof DISPUTE_STATUSES)[number];
+
+export const DISPUTE_REASONS = [
+  'result_looks_wrong',
+  'wrong_sample_tested',
+  'report_details_incorrect',
+  'other',
+] as const;
+export type DisputeReason = (typeof DISPUTE_REASONS)[number];
+
+export const NOTIFICATION_CHANNELS = ['in_app', 'email', 'sms', 'whatsapp'] as const;
+export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
+
+export const OUTBOX_STATUSES = ['pending', 'done', 'failed'] as const;
+export type OutboxStatus = (typeof OUTBOX_STATUSES)[number];
+
+export const SLOT_LABELS = ['morning', 'afternoon'] as const;
+export type SlotLabel = (typeof SLOT_LABELS)[number];
+
+/** Keys stored in platform_settings. Rates are basis points (1800 = 18%). */
+export const SETTING_KEYS = [
+  'gst_rate_bps',
+  'platform_fee_rate_bps',
+  'commission_rate_bps',
+  'cancellation_fee_rate_bps',
+  'intake_handling_fee_rate_bps',
+  'lab_response_working_hours',
+  'counter_response_hours',
+  'payment_window_hours',
+  'dispute_window_days',
+  'not_dispatched_flag_days',
+  'not_arrived_flag_working_days',
+  'slot_hold_minutes',
+  'sweep_interval_minutes',
+  'lab_application_template_key',
+] as const;
+export type SettingKey = (typeof SETTING_KEYS)[number];
+
+export const DEFAULT_SETTINGS: Record<Exclude<SettingKey, 'lab_application_template_key'>, number> = {
+  gst_rate_bps: 1800,
+  platform_fee_rate_bps: 300,
+  commission_rate_bps: 800,
+  cancellation_fee_rate_bps: 1000,
+  intake_handling_fee_rate_bps: 1000,
+  lab_response_working_hours: 4,
+  counter_response_hours: 24,
+  payment_window_hours: 48,
+  dispute_window_days: 15,
+  not_dispatched_flag_days: 3,
+  not_arrived_flag_working_days: 2,
+  slot_hold_minutes: 15,
+  sweep_interval_minutes: 5,
+};
