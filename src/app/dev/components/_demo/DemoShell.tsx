@@ -1,7 +1,6 @@
 import type { ReactNode } from 'react';
 import { AppShell, TopBarUserInfo } from '@/components/shell';
 import { ButtonLink } from '@/components/ui';
-import { DEV_USERS } from '@/lib/dev-session';
 import { NOTIFICATIONS } from './seed';
 
 /** The buyer's app shell with demo badges and notifications, for comparing whole screens with the prototype. */
@@ -9,7 +8,7 @@ export function DemoShell({ children }: { children: ReactNode }) {
   return (
     <AppShell
       role="buyer"
-      userSlot={<TopBarUserInfo role="buyer" user={DEV_USERS.buyer} />}
+      userSlot={<TopBarUserInfo role="buyer" user={{ name: 'Ramesh Kulkarni', orgName: 'Apex Auto Components' }} />}
       badges={{ '/bookings': 3 }}
       notifications={NOTIFICATIONS}
     >

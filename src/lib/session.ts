@@ -1,6 +1,9 @@
-import { cookies } from 'next/headers';
-import type { Role } from '@/contract';
-import { DEV_ROLE_COOKIE, devSessionFromCookie } from './dev-session';
+import { redirect } from 'next/navigation';
+import { cache } from 'react';
+import type { Me, Role } from '@/contract';
+import { isApiError } from './api';
+import { serverApi } from './api-server';
+import { LOGIN_PATH, ROLE_HOME } from './routes';
 
 /** The signed-in user as the web app sees it. */
 export interface Session {
@@ -12,15 +15,41 @@ export interface Session {
   email: string;
 }
 
+const ADMIN_ORG_NAME = 'Lab Connect operations';
+
+/** The web app's view of the API's "current user" answer. */
+export function sessionFromMe(me: Me): Session {
+  return {
+    role: me.user.role,
+    name: me.user.name,
+    orgName: me.labSite?.name ?? me.organisation?.legalName ?? ADMIN_ORG_NAME,
+    email: me.user.email,
+  };
+}
+
 /**
- * The current session, or null when nobody is signed in. Server only.
+ * The current session, confirmed with the API's "current user" endpoint, or null when nobody is
+ * signed in. Server only; one API call per request however often it is awaited.
  *
- * Phase F0: backed by the temporary dev role cookie (see dev-session.ts).
- * Phase F1 replaces the body with a call to the API's session endpoint; callers stay the same.
- *
- * Reads cookies, so under Cache Components it must be awaited inside a <Suspense> boundary.
+ * Reads the request's cookies, so under Cache Components it must be awaited inside a <Suspense> boundary.
+ * An API failure other than "not signed in" is thrown, so an outage shows the error page, not the login page.
  */
-export async function getSession(): Promise<Session | null> {
-  const store = await cookies();
-  return devSessionFromCookie(store.get(DEV_ROLE_COOKIE)?.value);
+export const getSession = cache(async (): Promise<Session | null> => {
+  try {
+    return sessionFromMe(await serverApi('authMe'));
+  } catch (error) {
+    if (isApiError(error) && (error.status === 401 || error.status === 403)) return null;
+    throw error;
+  }
+});
+
+/**
+ * The session of a page that needs one. Nobody signed in: redirects to the login page.
+ * Signed in with another role than `role`: redirects to that user's own home.
+ */
+export async function requireSession(role?: Role): Promise<Session> {
+  const session = await getSession();
+  if (!session) redirect(LOGIN_PATH);
+  if (role && session.role !== role) redirect(ROLE_HOME[session.role]);
+  return session;
 }

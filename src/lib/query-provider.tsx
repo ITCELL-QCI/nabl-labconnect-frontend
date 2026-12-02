@@ -1,11 +1,24 @@
 'use client';
 
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { MutationCache, QueryCache, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useState, type ReactNode } from 'react';
 import { isApiError } from './api';
+import { LOGIN_PATH, requiredRole } from './routes';
+
+/**
+ * The session ended while a signed-in page was open (expired, or signed out in another tab):
+ * a full navigation to the login page drops every cached answer of the old session.
+ */
+function onError(error: unknown) {
+  if (!isApiError(error) || error.code !== 'UNAUTHENTICATED') return;
+  if (typeof window === 'undefined' || requiredRole(window.location.pathname) === null) return;
+  window.location.assign(LOGIN_PATH);
+}
 
 function makeQueryClient() {
   return new QueryClient({
+    queryCache: new QueryCache({ onError }),
+    mutationCache: new MutationCache({ onError }),
     defaultOptions: {
       queries: {
         staleTime: 30_000,

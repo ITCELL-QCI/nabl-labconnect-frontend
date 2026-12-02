@@ -1,6 +1,8 @@
 import { Suspense, type ReactNode } from 'react';
 import type { Role } from '@/contract';
-import { getSession } from '@/lib/session';
+import { Loading } from '@/components/ui';
+import { getSession, requireSession } from '@/lib/session';
+import { SessionProvider } from '@/lib/session-context';
 import { AppShell, PublicShell } from './AppShell';
 import { TopBar, TopBarUserInfo } from './TopBar';
 
@@ -10,9 +12,16 @@ async function SessionUserInfo({ role }: { role: Role }) {
   return <TopBarUserInfo role={role} user={session} />;
 }
 
+/** Confirms the session with the API before the page renders; redirects when it is missing or of another role. */
+async function RoleGate({ role, children }: { role: Role; children: ReactNode }) {
+  const session = await requireSession(role);
+  return <SessionProvider session={session}>{children}</SessionProvider>;
+}
+
 /**
- * Shell for a route group that belongs to one role. The role is fixed by the route (and enforced by
- * the proxy), so the shell is static; only the user's name streams in from the session.
+ * Shell for a route group that belongs to one role. The navigation is static (the role is fixed by the
+ * route and pre-checked by the proxy); the user's name and the page itself wait for the API to confirm
+ * the session. Both waits share one "current user" call.
  */
 export function RoleShell({ role, children }: { role: Role; children: ReactNode }) {
   return (
@@ -24,29 +33,32 @@ export function RoleShell({ role, children }: { role: Role; children: ReactNode 
         </Suspense>
       }
     >
-      {children}
+      <Suspense fallback={<Loading />}>
+        <RoleGate role={role}>{children}</RoleGate>
+      </Suspense>
     </AppShell>
   );
 }
 
-async function ShellForSession({ children }: { children: ReactNode }) {
-  const session = await getSession();
+async function ShellForSession({ required, children }: { required?: boolean; children: ReactNode }) {
+  const session = required ? await requireSession() : await getSession();
   if (!session) return <PublicShell>{children}</PublicShell>;
   return (
     <AppShell role={session.role} userSlot={<TopBarUserInfo role={session.role} user={session} />}>
-      {children}
+      <SessionProvider session={session}>{children}</SessionProvider>
     </AppShell>
   );
 }
 
 /**
  * Shell for pages every role shares (booking detail, verify): the signed-in user's own navigation,
- * or the public bar when nobody is signed in. The whole shell waits for the session.
+ * or the public bar when nobody is signed in. With `required`, a visitor without a session is sent
+ * to the login page instead. The whole shell waits for the session.
  */
-export function SessionShell({ children }: { children: ReactNode }) {
+export function SessionShell({ required, children }: { required?: boolean; children: ReactNode }) {
   return (
     <Suspense fallback={<TopBar hideSignIn />}>
-      <ShellForSession>{children}</ShellForSession>
+      <ShellForSession required={required}>{children}</ShellForSession>
     </Suspense>
   );
 }

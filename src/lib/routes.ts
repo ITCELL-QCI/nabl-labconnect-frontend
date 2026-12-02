@@ -1,4 +1,11 @@
-import type { Role } from '@/contract';
+import { ROLES, type Role } from '@/contract';
+
+/** Name of the role hint cookie the API sets beside the session cookie. A routing hint only, never trusted. */
+export const ROLE_COOKIE = 'lc_role';
+
+export function parseRole(value: string | undefined | null): Role | null {
+  return (ROLES as readonly string[]).includes(value ?? '') ? (value as Role) : null;
+}
 
 /** Where each role lands after signing in. */
 export const ROLE_HOME: Record<Role, string> = {

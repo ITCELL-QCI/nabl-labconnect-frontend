@@ -1,9 +1,7 @@
 import type { Metadata } from 'next';
-import Link from 'next/link';
 import { Brand, ThemeSegment } from '@/components/shell';
 import { ButtonLink, Icon } from '@/components/ui';
-import { DevAccounts } from './DevAccounts';
-import { SignInForm } from './SignInForm';
+import { SignIn } from '@/features/auth/SignIn';
 
 export const metadata: Metadata = { title: 'Sign in' };
 
@@ -39,11 +37,7 @@ export default function LoginPage() {
           <h2>Sign in</h2>
           <p className="mt-1 text-[13px] text-muted">Use the email and password for your organisation or lab.</p>
         </div>
-        <SignInForm />
-        <p className="text-[14px]">
-          New here? <Link href="/signup">Create a buyer account</Link> or <Link href="/join">join as a lab</Link>.
-        </p>
-        <DevAccounts />
+        <SignIn />
         <div>
           <h3 className="mb-2">Appearance</h3>
           <ThemeSegment className="max-w-[320px]" />

@@ -1,16 +1,17 @@
 import type { Metadata } from 'next';
-import { PlaceholderPage } from '@/components/shell';
+import { PageHeader } from '@/components/ui';
+import { SignUpForm } from '@/features/auth/SignUpForm';
 
 export const metadata: Metadata = { title: 'Create a buyer account' };
 
 export default function Page() {
   return (
-    <PlaceholderPage
-      title="Create a buyer account"
-      sub="For manufacturers who want to book tests."
-      phase="F1"
-    >
-      Sign-up with organisation, GSTIN and site address.
-    </PlaceholderPage>
+    <>
+      <PageHeader
+        title="Create a buyer account"
+        sub="For manufacturers who want to book tests. One account per organisation."
+      />
+      <SignUpForm />
+    </>
   );
 }

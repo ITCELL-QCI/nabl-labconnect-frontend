@@ -1,16 +1,14 @@
 import { NextResponse, type NextRequest } from 'next/server';
-import { DEV_ROLE_COOKIE, parseDevRole } from '@/lib/dev-session';
-import { LOGIN_PATH, ROLE_HOME, requiredRole } from '@/lib/routes';
+import { LOGIN_PATH, ROLE_COOKIE, ROLE_HOME, parseRole, requiredRole } from '@/lib/routes';
 
 /**
  * Role-based navigation: sends each visitor to the area their role may open.
- * This is a convenience, not security; the API enforces the same rules.
- *
- * Phase F0: the role comes from the temporary dev cookie. Phase F1 reads the real session instead.
+ * The role comes from the `lc_role` hint cookie the API sets at login. It is a convenience, not security:
+ * the signed-in layouts confirm the session with the API, and the API enforces the same rules on every call.
  */
 export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
-  const role = parseDevRole(request.cookies.get(DEV_ROLE_COOKIE)?.value);
+  const role = parseRole(request.cookies.get(ROLE_COOKIE)?.value);
   const redirect = (to: string) => NextResponse.redirect(new URL(to, request.url));
 
   if (pathname === '/') return redirect(role ? ROLE_HOME[role] : LOGIN_PATH);
