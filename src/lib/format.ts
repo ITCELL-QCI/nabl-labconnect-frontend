@@ -88,6 +88,18 @@ function parts(date: Date) {
   };
 }
 
+const isoDayFormat = new Intl.DateTimeFormat('en-CA', { timeZone: TIME_ZONE, year: 'numeric', month: '2-digit', day: '2-digit' });
+
+/** The calendar date in Asia/Kolkata as `YYYY-MM-DD`, the form the API uses for dates. */
+export function todayInKolkata(now: DateInput = Date.now()): string {
+  return isoDayFormat.format(toDate(now) ?? new Date());
+}
+
+/** Whole days from one `YYYY-MM-DD` date to another; negative when `to` is earlier. */
+export function daysBetween(from: string, to: string): number {
+  return Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86_400_000);
+}
+
 /** "1 Dec 2026". Missing or invalid input gives "—". */
 export function formatDate(value: DateInput): string {
   const date = toDate(value);

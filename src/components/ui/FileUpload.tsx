@@ -153,3 +153,50 @@ export function FileUpload({
     </div>
   );
 }
+
+export interface FileListUploadProps {
+  /** The chosen files. The parent owns them and sends them when the form is submitted. */
+  value: readonly File[];
+  onChange: (files: File[]) => void;
+  kinds?: readonly UploadKind[];
+  /** Most files that may be chosen. */
+  maxFiles?: number;
+  disabled?: boolean;
+  className?: string;
+}
+
+/** Pick several files one after another (supporting documents). Each chosen file gets a row with Remove. */
+export function FileListUpload({ value, onChange, kinds = ['pdf'], maxFiles = 10, disabled, className }: FileListUploadProps) {
+  return (
+    <div className={cx('grid gap-2', className)}>
+      {value.map((file, index) => (
+        <div
+          key={`${file.name}-${index}`}
+          className="flex items-center gap-3 rounded-[10px] border border-line bg-surface px-[14px] py-[10px]"
+        >
+          <span className="text-accent">
+            <Icon name="doc" size={20} />
+          </span>
+          <span className="min-w-0 flex-1">
+            <span className="block truncate text-[14px] font-medium text-ink">{file.name}</span>
+            <span className="block text-[13px] text-muted">{formatFileSize(file.size)}</span>
+          </span>
+          <Button
+            size="sm"
+            variant="danger"
+            disabled={disabled}
+            aria-label={`Remove ${file.name}`}
+            onClick={() => onChange(value.filter((_, i) => i !== index))}
+          >
+            Remove
+          </Button>
+        </div>
+      ))}
+      {value.length < maxFiles ? (
+        <FileUpload value={null} kinds={kinds} disabled={disabled} onChange={(file) => file && onChange([...value, file])} />
+      ) : (
+        <p className="text-[13px] text-muted">You can add up to {maxFiles} files.</p>
+      )}
+    </div>
+  );
+}
