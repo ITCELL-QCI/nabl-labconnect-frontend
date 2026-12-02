@@ -35,7 +35,7 @@ function SlotCell({
         />
         <Input
           type="time"
-          className="h-9 w-[104px] px-2"
+          className="h-9 w-[118px] flex-none px-2"
           aria-label={`${name}: from`}
           aria-invalid={cellErrors?.startTime ? true : undefined}
           disabled={!open}
@@ -44,7 +44,7 @@ function SlotCell({
         <span className="text-muted">to</span>
         <Input
           type="time"
-          className="h-9 w-[104px] px-2"
+          className="h-9 w-[118px] flex-none px-2"
           aria-label={`${name}: to`}
           aria-invalid={cellErrors?.endTime ? true : undefined}
           disabled={!open}
@@ -52,7 +52,7 @@ function SlotCell({
         />
         <Input
           inputMode="numeric"
-          className="h-9 w-[58px] px-2 text-right"
+          className="h-9 w-[58px] flex-none px-2 text-right"
           aria-label={`${name}: bookings per day`}
           aria-invalid={cellErrors?.capacity ? true : undefined}
           disabled={!open}

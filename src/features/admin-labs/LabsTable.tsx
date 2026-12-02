@@ -141,7 +141,7 @@ export function LabsTable() {
             <tbody>
               {labs.data.items.map((lab) => (
                 <tr key={lab.id}>
-                  <Td>
+                  <Td className="min-w-[200px]">
                     {lab.name}
                     <div className="text-[13px] text-muted">
                       {lab.contactName} · {lab.contactEmail}

@@ -204,14 +204,14 @@ export function TestsPanel() {
             <tbody>
               {tests.data.items.map((test) => (
                 <tr key={test.id}>
-                  <Td>
+                  <Td className="min-w-[190px]">
                     {test.parameter}
                     <div className="text-[13px] text-muted">
                       {test.product} · {test.discipline}
                     </div>
                     {test.minQty ? <div className="text-[13px] text-muted">Min. {test.minQty}</div> : null}
                   </Td>
-                  <Td className="text-[13px]">
+                  <Td className="min-w-[120px] text-[13px]">
                     {test.method}
                     {test.range ? <div className="text-muted">{test.range}</div> : null}
                   </Td>
