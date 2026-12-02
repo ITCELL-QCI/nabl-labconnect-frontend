@@ -1,15 +1,14 @@
 import type { Metadata } from 'next';
-import { PlaceholderPage } from '@/components/shell';
+import { PageHeader } from '@/components/ui';
+import { LabProfileView } from '@/features/lab-profile/LabProfileView';
 
 export const metadata: Metadata = { title: 'Lab profile' };
 
 export default function Page() {
   return (
-    <PlaceholderPage
-      title="Lab profile"
-      phase="F2"
-    >
-      Your tests and prices, receiving slots, holidays, bank account and request PDF template.
-    </PlaceholderPage>
+    <>
+      <PageHeader title="Lab profile" sub="What buyers see when they search. Prices are per sample, before GST." />
+      <LabProfileView />
+    </>
   );
 }
