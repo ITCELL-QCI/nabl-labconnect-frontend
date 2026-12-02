@@ -66,7 +66,7 @@ src/
 │   ├── files/                 upload, open through a signed link, FileRow
 │   ├── lab-application/       /join form, admin list, detail and review
 │   ├── lab-profile/           details, request form, tests, slots, holidays, bank account
-│   └── admin-labs/            labs table with bank account verification
+│   └── admin-labs/            bank account verification (panel on the application detail) and the labs table
 └── lib/
     ├── api.ts                 callApi(): the typed client built on the contract's ROUTES; ApiError
     ├── api-server.ts          serverApi(): the same call from a server component, with the visitor's cookies

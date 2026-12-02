@@ -16,6 +16,7 @@ import {
   PanelHeader,
   TwoColumn,
 } from '@/components/ui';
+import { BankVerificationPanel } from '@/features/admin-labs/BankVerificationPanel';
 import { FileRow } from '@/features/files/FileRow';
 import { isApiError } from '@/lib/api';
 import { errorMessage } from '@/lib/forms';
@@ -72,11 +73,8 @@ export function ApplicationDetail() {
 
       {application.status === 'approved' ? (
         <Banner tone="good" title="Approved.">
-          The lab was created and {application.email} was invited to set a password.{' '}
-          <ButtonLink href="/admin/labs" variant="link">
-            Open Labs
-          </ButtonLink>{' '}
-          to verify its bank account once the lab has added one.
+          The lab was created and {application.email} was invited to set a password. Verify its payout bank account
+          below once the lab has added one.
         </Banner>
       ) : null}
       {application.status === 'rejected' ? (
@@ -149,6 +147,14 @@ export function ApplicationDetail() {
               )}
             </PanelBody>
           </Panel>
+
+          {application.status === 'approved' && application.labSiteId ? (
+            <BankVerificationPanel
+              labSiteId={application.labSiteId}
+              labName={application.labName}
+              nablCertNo={application.nablCertNo}
+            />
+          ) : null}
         </div>
       </TwoColumn>
     </>
