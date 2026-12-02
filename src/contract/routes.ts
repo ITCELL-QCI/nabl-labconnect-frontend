@@ -37,6 +37,7 @@ import {
 } from './admin';
 import { loginBodySchema, meSchema, setPasswordBodySchema, signupBodySchema } from './auth';
 import {
+  bookingCreatedSchema,
   bookingDetailSchema,
   bookingListSchema,
   cancelBookingBodySchema,
@@ -521,7 +522,7 @@ export const ROUTES = defineRoutes({
     summary: 'Submit a booking request',
     access: BUYER,
     body: createBookingBodySchema,
-    response: bookingDetailSchema,
+    response: bookingCreatedSchema,
     status: 201,
   },
   bookingsList: {

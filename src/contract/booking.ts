@@ -19,6 +19,7 @@ import { BOOKING_ACTIONS, BOOKING_EVENT_TYPES, PROGRESS_STEPS, TRANSITION_ACTORS
 import {
   bookingCodeSchema,
   bookingFlagSchema,
+  bookingRefSchema,
   bookingStatusSchema,
   cancelledBySchema,
   counterStatusSchema,
@@ -508,3 +509,18 @@ export const bookingDetailSchema = z.object({
   updatedAt: timestampSchema,
 });
 export type BookingDetail = z.infer<typeof bookingDetailSchema>;
+
+/**
+ * `POST /bookings` response: the new booking's detail plus the duplicate-batch
+ * warning of the prototype's booking form.
+ *
+ * `duplicateBatch` is another booking of the same buyer organisation with the
+ * same lab and the same batch number (compared trimmed and case-insensitively)
+ * that is still active (not an exit and not `CLOSED`); the most recent one when
+ * there are several, `null` when there is none. It is only a warning: the new
+ * booking has been created either way.
+ */
+export const bookingCreatedSchema = bookingDetailSchema.extend({
+  duplicateBatch: bookingRefSchema.nullable(),
+});
+export type BookingCreated = z.infer<typeof bookingCreatedSchema>;
