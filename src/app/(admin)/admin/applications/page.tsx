@@ -1,15 +1,17 @@
 import type { Metadata } from 'next';
-import { PlaceholderPage } from '@/components/shell';
+import { PageHeader } from '@/components/ui';
+import { ApplicationsList } from '@/features/lab-application/ApplicationsList';
 
 export const metadata: Metadata = { title: 'Lab applications' };
 
 export default function Page() {
   return (
-    <PlaceholderPage
-      title="Lab applications"
-      phase="F2"
-    >
-      Review each application with its uploaded PDF, then approve or reject it.
-    </PlaceholderPage>
+    <>
+      <PageHeader
+        title="Lab applications"
+        sub="Labs that asked to join. Check the application form and certificates, then approve or reject. Approving creates the lab and invites its user."
+      />
+      <ApplicationsList />
+    </>
   );
 }

@@ -1,16 +1,17 @@
 import type { Metadata } from 'next';
-import { PlaceholderPage } from '@/components/shell';
+import { PageHeader } from '@/components/ui';
+import { JoinForm } from '@/features/lab-application/JoinForm';
 
 export const metadata: Metadata = { title: 'Join as a lab' };
 
 export default function Page() {
   return (
-    <PlaceholderPage
-      title="Join as a lab"
-      sub="For NABL-accredited labs that want to take bookings on Lab Connect."
-      phase="F2"
-    >
-      Download the application PDF, fill in the basic fields, and upload the filled PDF with your certificates.
-    </PlaceholderPage>
+    <>
+      <PageHeader
+        title="Join as a lab"
+        sub="For NABL-accredited labs that want to take bookings on Lab Connect. Download the application form, fill it in, and send it with your certificates."
+      />
+      <JoinForm />
+    </>
   );
 }
