@@ -2,8 +2,8 @@
 // Source: nabl-labconnect-backend/src/contract. Change it there, then run `pnpm contract:sync`.
 
 /**
- * Auth: buyer sign-up, login, logout, the current user, and setting a password
- * from an invitation link. The session is an HTTP-only cookie set by the API;
+ * Auth: buyer sign-up, login in two steps (password, then a one-time code sent
+ * by email), logout, the current user, and setting a password from an invitation link. The session is an HTTP-only cookie set by the API;
  * no token appears in any body.
  */
 import { z } from 'zod';
@@ -19,6 +19,7 @@ import {
   pincodeSchema,
   roleSchema,
   shortTextSchema,
+  timestampSchema,
   userStatusSchema,
 } from './common';
 
@@ -61,18 +62,63 @@ export const signupBodySchema = z.object({
 });
 export type SignupBody = z.infer<typeof signupBodySchema>;
 
-/** `POST /auth/login`. Wrong email or password is `INVALID_CREDENTIALS`. */
+/**
+ * `POST /auth/login`: step one of logging in. Wrong email or password is
+ * `INVALID_CREDENTIALS`. A right one starts no session: it emails a one-time
+ * code and answers with a `LoginChallenge`; `POST /auth/login/verify` finishes.
+ */
 export const loginBodySchema = z.object({
   email: emailSchema,
   password: strippedPassword(1),
 });
 export type LoginBody = z.infer<typeof loginBodySchema>;
 
+export const LOGIN_CODE_LENGTH = 6;
+export const loginCodeSchema = z
+  .string()
+  .trim()
+  .regex(new RegExp(`^[0-9]{${LOGIN_CODE_LENGTH}}$`), `Expected the ${LOGIN_CODE_LENGTH}-digit code`);
+
+/** An open login waiting for its code. Response of `POST /auth/login` and `POST /auth/login/resend`. */
+export const loginChallengeSchema = z.object({
+  /** Opaque; sent back with the code. */
+  challengeId: z.string().min(16).max(64),
+  /** Where the code went, partly hidden, e.g. `ra****@apexauto.in`. */
+  maskedEmail: z.string(),
+  /** The code stops working at this time. */
+  expiresAt: timestampSchema,
+  /** A new code can be asked for from this time; `null` when no more resends are allowed. */
+  resendAvailableAt: timestampSchema.nullable(),
+});
+export type LoginChallenge = z.infer<typeof loginChallengeSchema>;
+
+/**
+ * `POST /auth/login/verify`: step two. A right code sets the session cookie and
+ * answers with `Me`. Wrong code: `OTP_INVALID` (details `{ attemptsLeft }`);
+ * the last allowed wrong code: `OTP_TOO_MANY_ATTEMPTS`; a used, expired or
+ * unknown challenge: `OTP_EXPIRED`. In every case but the first, start again at
+ * `POST /auth/login`.
+ */
+export const loginVerifyBodySchema = z.object({
+  challengeId: loginChallengeSchema.shape.challengeId,
+  code: loginCodeSchema,
+});
+export type LoginVerifyBody = z.infer<typeof loginVerifyBodySchema>;
+
+/**
+ * `POST /auth/login/resend`: emails a new code for the same challenge; the old
+ * code stops working. Too early, or too many resends: `RATE_LIMITED`.
+ */
+export const loginResendBodySchema = z.object({
+  challengeId: loginChallengeSchema.shape.challengeId,
+});
+export type LoginResendBody = z.infer<typeof loginResendBodySchema>;
+
 /**
  * `POST /auth/set-password`: public. `token` comes from the invitation email a lab
  * user gets when its application is approved or the admin creates the lab. It
  * activates the user (`invited` to `active`). It does not log in: the client then
- * calls `POST /auth/login`. A bad or used token is `INVALID_TOKEN`.
+ * logs in with `POST /auth/login` and `POST /auth/login/verify`. A bad or used token is `INVALID_TOKEN`.
  */
 export const setPasswordBodySchema = z.object({
   token: z.string().min(16).max(256),

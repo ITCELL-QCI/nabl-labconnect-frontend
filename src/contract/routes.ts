@@ -35,7 +35,15 @@ import {
   suspendLabBodySchema,
   verifyLabBankAccountBodySchema,
 } from './admin';
-import { loginBodySchema, meSchema, setPasswordBodySchema, signupBodySchema } from './auth';
+import {
+  loginBodySchema,
+  loginChallengeSchema,
+  loginResendBodySchema,
+  loginVerifyBodySchema,
+  meSchema,
+  setPasswordBodySchema,
+  signupBodySchema,
+} from './auth';
 import {
   bookingCreatedSchema,
   bookingDetailSchema,
@@ -215,10 +223,30 @@ export const ROUTES = defineRoutes({
     method: 'POST',
     path: '/auth/login',
     area: 'auth',
-    summary: 'Log in with email and password; sets the session cookie',
+    summary: 'Check email and password and email a one-time login code',
     access: 'public',
     body: loginBodySchema,
+    response: loginChallengeSchema,
+    status: 200,
+  },
+  authLoginVerify: {
+    method: 'POST',
+    path: '/auth/login/verify',
+    area: 'auth',
+    summary: 'Finish logging in with the emailed code; sets the session cookie',
+    access: 'public',
+    body: loginVerifyBodySchema,
     response: meSchema,
+    status: 200,
+  },
+  authLoginResend: {
+    method: 'POST',
+    path: '/auth/login/resend',
+    area: 'auth',
+    summary: 'Email a new login code for an open login',
+    access: 'public',
+    body: loginResendBodySchema,
+    response: loginChallengeSchema,
     status: 200,
   },
   authLogout: {

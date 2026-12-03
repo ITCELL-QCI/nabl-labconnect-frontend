@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { signupBodySchema } from '@/contract';
 import { messageAt as message, resolve } from '@/lib/form-testing';
-import { SIGNUP_DEFAULTS, loginResolver, setPasswordResolver, signupResolver, toSignupBody, type SignupFormValues } from './forms';
+import { SIGNUP_DEFAULTS, loginCodeResolver, loginResolver, setPasswordResolver, signupResolver, toSignupBody, type SignupFormValues } from './forms';
 
 const filled: SignupFormValues = {
   legalName: ' Apex Auto Components Pvt Ltd ',
@@ -83,6 +83,24 @@ describe('sign-in form', () => {
     const { values, errors } = await resolve(loginResolver, { email: ' priya@labconnect.in ', password: 'demo123' });
     expect(errors).toEqual({});
     expect(values).toEqual({ email: 'priya@labconnect.in', password: 'demo123' });
+  });
+});
+
+describe('sign-in code form', () => {
+  const challengeId = 'c'.repeat(43);
+
+  it('sends the challenge with the code, without the spaces or dashes a person may type', async () => {
+    const { values, errors } = await resolve(loginCodeResolver(challengeId), { code: ' 123 456 ' });
+    expect(errors).toEqual({});
+    expect(values).toEqual({ challengeId, code: '123456' });
+    expect((await resolve(loginCodeResolver(challengeId), { code: '123-456' })).values).toEqual({ challengeId, code: '123456' });
+  });
+
+  it('asks for exactly six digits', async () => {
+    for (const code of ['', '12345', '1234567', '12a456']) {
+      const { errors } = await resolve(loginCodeResolver(challengeId), { code });
+      expect(message(errors, 'code')).toBeTruthy();
+    }
   });
 });
 

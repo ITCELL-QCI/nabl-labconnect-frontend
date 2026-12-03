@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import type { LoginBody, Me, SetPasswordBody, SignupBody } from '@/contract';
+import type { LoginBody, LoginResendBody, LoginVerifyBody, Me, SetPasswordBody, SignupBody } from '@/contract';
 import { callApi, isApiError } from '@/lib/api';
 import { LOGIN_PATH, ROLE_HOME } from '@/lib/routes';
 
@@ -17,12 +17,26 @@ function useEnterApp() {
   };
 }
 
-/** Sign in with email and password. On success the browser holds the session and moves to the role's home. */
+/** Sign in, step one: email and password. Success means a code was emailed; no session yet. */
 export function useLogin() {
-  const enter = useEnterApp();
   return useMutation({
     mutationFn: (body: LoginBody) => callApi('authLogin', { body }),
+  });
+}
+
+/** Sign in, step two: the emailed code. On success the browser holds the session and moves to the role's home. */
+export function useVerifyLogin() {
+  const enter = useEnterApp();
+  return useMutation({
+    mutationFn: (body: LoginVerifyBody) => callApi('authLoginVerify', { body }),
     onSuccess: enter,
+  });
+}
+
+/** Emails a new code for the open sign-in. */
+export function useResendLoginCode() {
+  return useMutation({
+    mutationFn: (body: LoginResendBody) => callApi('authLoginResend', { body }),
   });
 }
 
