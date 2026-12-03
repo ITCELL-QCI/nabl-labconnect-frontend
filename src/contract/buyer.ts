@@ -1,5 +1,5 @@
 // GENERATED FILE. Do not edit.
-// Source: lab-connect-api/src/contract. Change it there, then run `pnpm contract:sync`.
+// Source: lab-connect-backend/src/contract. Change it there, then run `pnpm contract:sync`.
 
 /**
  * Buyer profile: the sites a buyer organisation sends samples from.

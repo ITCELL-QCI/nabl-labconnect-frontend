@@ -1,6 +1,6 @@
 # Lab Connect web
 
-The Next.js frontend of Lab Connect, a marketplace for booking NABL-accredited lab tests. This repo is one of two: the API lives in `../lab-connect-api`. The plan, locked decisions and the design reference (`Lab_Connect_Prototype.html`) are in the parent folder.
+The Next.js frontend of Lab Connect, a marketplace for booking NABL-accredited lab tests. This repo is one of two: the API lives in `../lab-connect-backend`. The plan, locked decisions and the design reference (`Lab_Connect_Prototype.html`) are in the parent folder.
 
 Current state: phases F0 to F9. On top of the foundation (design tokens, component library, app shell, contract sync) the app has the typed API client, real sessions, login, buyer sign-up, set-password, the lab application with its admin review, the lab profile, bank account verification by the admin, lab search, the lab page, the booking form, the bookings lists, the booking page for all three roles, the lab's decisions (accept, counter, reject), and the rest of the booking journey: payment through the mock checkout, invoices, printable sample slips, dispatch, cancelling after payment, sample intake with deviation consent, report upload, release and amendment, share links, the buyer's Reports page, the shared-report page and the public verify page. On top of that: the lab's Payouts page (balances, Disburse, payout history, ledger), disputes and ratings on the booking page, the notifications bell, and the admin screens (overview, all bookings, labs with suspend and restore and a Create lab form, disputes, refunds, ledger, settings, audit log) with the admin's controls on the booking page. The `pnpm e2e` Playwright run covers the whole journey from a lab's application to its payout.
 
@@ -136,9 +136,9 @@ Theme: `ThemeSwitch` (top bar) and `ThemeSegment` cycle auto, light, dark. The c
 
 The API repo's `src/contract/` is the single source of truth for enums, Zod schemas, money rules, the booking transition table and error codes. This repo keeps a copy.
 
-- `pnpm contract:sync` copies `../lab-connect-api/src/contract/**/*.ts` (not `*.spec.ts`) into `src/contract/`, deletes files that no longer exist in the source, and prepends a "generated, do not edit" header to each file.
+- `pnpm contract:sync` copies `../lab-connect-backend/src/contract/**/*.ts` (not `*.spec.ts`) into `src/contract/`, deletes files that no longer exist in the source, and prepends a "generated, do not edit" header to each file.
 - `pnpm contract:check` exits 1 and lists the files when the copy differs from the source (missing, differs, stale). If the API repo is not present it prints a notice and exits 0, so a checkout of this repo alone still builds.
-- Set `LAB_CONNECT_API_DIR` if the API repo is not at `../lab-connect-api`.
+- Set `LAB_CONNECT_API_DIR` if the API repo is not at `../lab-connect-backend`.
 - `src/contract/` is committed. To change the contract, edit it in the API repo, then sync; a breaking change goes in together with the matching web change.
 - App code imports the contract only as `import { ... } from '@/contract'`. ESLint refuses deep or relative imports into the folder and does not lint the generated files.
 
@@ -211,7 +211,7 @@ The shorter specs create their lab through the admin's Create lab screen. Every 
 
 1. creates the database `labconnect_e2e` if needed, applies the migrations and runs the seed (the admin `priya@labconnect.in` / `demo123` comes from it);
 2. creates the bucket `labconnect-e2e` and uses Redis database 5;
-3. builds the API into `../lab-connect-api/dist-e2e` and the web app into `.next-e2e` (`NEXT_DIST_DIR`), with `NEXT_PUBLIC_API_URL=http://localhost:3141/v1`;
+3. builds the API into `../lab-connect-backend/dist-e2e` and the web app into `.next-e2e` (`NEXT_DIST_DIR`), with `NEXT_PUBLIC_API_URL=http://localhost:3141/v1`;
 4. starts the API on 3141, the worker, and `next start` on 3140 (logs in `.tmp/e2e/logs/`);
 5. runs `playwright test` (extra arguments are passed on: `pnpm e2e -- dispute`), then stops the three servers.
 

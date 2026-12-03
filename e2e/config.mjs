@@ -10,7 +10,7 @@ const env = (name, fallback) => process.env[name] || fallback;
 
 /** The web repo. The pnpm scripts run from it; Playwright loads this file as CommonJS, so no import.meta. */
 export const WEB_DIR = resolve(env('E2E_WEB_DIR', process.cwd()));
-export const API_DIR = resolve(WEB_DIR, env('LAB_CONNECT_API_DIR', '../lab-connect-api'));
+export const API_DIR = resolve(WEB_DIR, env('LAB_CONNECT_API_DIR', '../lab-connect-backend'));
 
 export const E2E = {
   webPort: Number(env('E2E_WEB_PORT', '3140')),

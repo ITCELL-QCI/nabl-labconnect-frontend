@@ -10,7 +10,7 @@
  * bucket `labconnect-e2e`, API on 3141, worker, web on 3140. The dev database, Redis database, bucket
  * and ports 3100/3101 are never touched. Set E2E_SKIP_BUILD=1 to reuse the last builds.
  *
- * Needs the services of `lab-connect-api/docker-compose.yml` (Postgres, Redis, S3 storage, Mailpit).
+ * Needs the services of `lab-connect-backend/docker-compose.yml` (Postgres, Redis, S3 storage, Mailpit).
  */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
