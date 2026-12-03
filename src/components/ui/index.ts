@@ -18,5 +18,6 @@ export * from './Panel';
 export * from './PrintRoot';
 export * from './SegmentedControl';
 export * from './Stat';
+export * from './StarRating';
 export * from './Table';
 export * from './Toast';
