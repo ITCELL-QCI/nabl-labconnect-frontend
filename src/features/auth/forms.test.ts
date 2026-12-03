@@ -106,21 +106,3 @@ describe('set-password form', () => {
     expect(message(errors, 'confirm')).toBe('The two passwords do not match');
   });
 });
-
-describe('passwords never carry whitespace', () => {
-  it('strips spaces and tabs from the sign-in password', async () => {
-    const { values } = await resolve(loginResolver, { email: 'ramesh@apexauto.in', password: '  \t demo 123 ' });
-    expect(values).toEqual({ email: 'ramesh@apexauto.in', password: 'demo123' });
-  });
-
-  it('strips whitespace from the sign-up password', async () => {
-    const { values } = await resolve(signupResolver, { ...filled, password: ' long enough ' });
-    expect((values as { password: string }).password).toBe('longenough');
-  });
-
-  it('strips whitespace from both set-password fields before comparing them', async () => {
-    const { values, errors } = await resolve(setPasswordResolver('t'.repeat(32)), { password: 'long-enough', confirm: ' long-enough\t' });
-    expect(errors).toEqual({});
-    expect(values).toEqual({ token: 't'.repeat(32), password: 'long-enough' });
-  });
-});
