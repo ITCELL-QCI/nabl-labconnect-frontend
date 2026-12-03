@@ -7,7 +7,8 @@ import { cx } from '@/lib/cx';
  */
 export function Table({ className, ...rest }: ComponentProps<'table'>) {
   return (
-    <div className="overflow-x-auto">
+    // `relative` keeps absolutely positioned content (screen-reader-only labels) inside the scroll area.
+    <div className="relative overflow-x-auto">
       <table
         className={cx('w-full border-collapse text-[14px] [&_tbody_tr:last-child_td]:border-b-0', className)}
         {...rest}
