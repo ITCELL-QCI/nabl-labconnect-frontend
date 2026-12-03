@@ -51,7 +51,7 @@ describe('record dispatch form', () => {
     const missing = await resolve(dispatchResolver, { ...courier, courierName: '', awbNo: ' ' });
     expect(messageAt(missing.errors, 'courierName')).toBe('Needed for a courier');
     expect(messageAt(missing.errors, 'awbNo')).toBe('Needed for a courier');
-    const inPerson = await resolve(dispatchResolver, { ...courier, mode: 'in_person' });
+    const inPerson = await resolve(dispatchResolver, { ...courier, mode: 'in_person' as const });
     expect(inPerson.errors).toEqual({});
     expect((inPerson.values as { courierName?: string }).courierName).toBeUndefined();
   });
