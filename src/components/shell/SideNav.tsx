@@ -5,6 +5,7 @@ import { usePathname } from 'next/navigation';
 import type { Role } from '@/contract';
 import { Icon } from '@/components/ui';
 import { cx } from '@/lib/cx';
+import { useNavBadges } from './NavBadges';
 import { NAV, VERIFY_ITEM, activeHref, type NavBadges, type NavItem } from './nav';
 
 export interface SideNavProps {
@@ -56,5 +57,6 @@ export function SideNavView({ role, badges = {}, className, pathname }: SideNavP
 /** Desktop side navigation for a role, highlighting the current page. */
 export function SideNav(props: SideNavProps) {
   const pathname = usePathname();
-  return <SideNavView {...props} pathname={pathname} />;
+  const live = useNavBadges();
+  return <SideNavView {...props} badges={props.badges ?? live ?? undefined} pathname={pathname} />;
 }

@@ -145,3 +145,28 @@ describe('small helpers', () => {
     expect(formatFileSize(1.4 * 1024 * 1024)).toBe('1.4 MB');
   });
 });
+
+describe('times of day, day steps and countdowns', () => {
+  it('words a wall-clock time', async () => {
+    const { formatTimeOfDay } = await import('./format');
+    expect(formatTimeOfDay('10:00')).toBe('10 am');
+    expect(formatTimeOfDay('13:30')).toBe('1:30 pm');
+    expect(formatTimeOfDay('00:00')).toBe('12 am');
+    expect(formatTimeOfDay('12:00')).toBe('12 pm');
+    expect(formatTimeOfDay('')).toBe('—');
+  });
+
+  it('steps a calendar date by days', async () => {
+    const { addDays } = await import('./format');
+    expect(addDays('2026-12-30', 3)).toBe('2027-01-02');
+    expect(addDays('2026-03-01', -1)).toBe('2026-02-28');
+  });
+
+  it('counts a hold down in minutes and seconds', async () => {
+    const { formatCountdown } = await import('./format');
+    const now = Date.parse('2026-12-01T10:00:00+05:30');
+    expect(formatCountdown(now + 14 * 60_000 + 5_000, now)).toBe('14:05');
+    expect(formatCountdown(now + 59_400, now)).toBe('1:00');
+    expect(formatCountdown(now - 1, now)).toBe('0:00');
+  });
+});

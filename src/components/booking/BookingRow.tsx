@@ -22,6 +22,8 @@ export interface BookingRowProps {
   status: BookingStatus;
   /** For an exit status: the status the booking held just before it ended. */
   exitedFrom?: BookingStatus | null;
+  /** The stage index the API sent (`progress.step`). */
+  step?: number;
   viewer?: Role;
   flagged?: boolean;
 }
@@ -38,6 +40,7 @@ export function BookingRow({
   nextLine,
   status,
   exitedFrom,
+  step,
   viewer,
   flagged,
 }: BookingRowProps) {
@@ -63,7 +66,7 @@ export function BookingRow({
       <div className="flex flex-col items-end gap-[6px] max-[700px]:flex-row max-[700px]:flex-wrap max-[700px]:items-start">
         <StatusChip status={status} viewer={viewer} />
         {flagged ? <Chip tone="bad">Flagged</Chip> : null}
-        <MiniTrack status={status} exitedFrom={exitedFrom} />
+        <MiniTrack status={status} exitedFrom={exitedFrom} step={step} />
       </div>
     </Link>
   );

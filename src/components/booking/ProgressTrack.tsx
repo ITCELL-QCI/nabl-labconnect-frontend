@@ -5,8 +5,8 @@ import { BOOKING_STATUS_META, LAST_STAGE, STAGES, isExitStatus, stageOf } from '
 
 type StageState = 'done' | 'current' | 'exit' | 'todo';
 
-function stageStates(status: BookingStatus, exitedFrom: BookingStatus | null | undefined): StageState[] {
-  const current = stageOf(status, exitedFrom);
+function stageStates(status: BookingStatus, exitedFrom: BookingStatus | null | undefined, step?: number): StageState[] {
+  const current = step ?? stageOf(status, exitedFrom);
   const exit = isExitStatus(status);
   return STAGES.map((_, index) => {
     if (exit) return index < current ? 'done' : index === current ? 'exit' : 'todo';
@@ -19,14 +19,16 @@ export interface ProgressTrackProps {
   status: BookingStatus;
   /** For an exit status: the status the booking held just before it ended. */
   exitedFrom?: BookingStatus | null;
+  /** The stage index the API sent (`progress.step`). Wins over `exitedFrom`. */
+  step?: number;
   /** When each stage was reached, in STAGES order. Shown under completed stages. */
   times?: readonly DateInput[];
   className?: string;
 }
 
 /** The seven-stage rail on the booking page. */
-export function ProgressTrack({ status, exitedFrom, times = [], className }: ProgressTrackProps) {
-  const states = stageStates(status, exitedFrom);
+export function ProgressTrack({ status, exitedFrom, step, times = [], className }: ProgressTrackProps) {
+  const states = stageStates(status, exitedFrom, step);
   return (
     <ol aria-label="Booking progress" className={cx('m-0 mt-[6px] mb-[2px] grid list-none grid-cols-7 p-0', className)}>
       {STAGES.map((stage, index) => {
@@ -79,12 +81,14 @@ export function ProgressTrack({ status, exitedFrom, times = [], className }: Pro
 export interface MiniTrackProps {
   status: BookingStatus;
   exitedFrom?: BookingStatus | null;
+  /** The stage index the API sent (`progress.step`). Wins over `exitedFrom`. */
+  step?: number;
   className?: string;
 }
 
 /** Seven small bars for list rows. Decorative: the status chip next to it carries the meaning. */
-export function MiniTrack({ status, exitedFrom, className }: MiniTrackProps) {
-  const current = stageOf(status, exitedFrom);
+export function MiniTrack({ status, exitedFrom, step, className }: MiniTrackProps) {
+  const current = step ?? stageOf(status, exitedFrom);
   const exit = isExitStatus(status);
   const complete = status === 'RELEASED' || status === 'CLOSED' || status === 'DISPUTED';
   return (

@@ -6,6 +6,7 @@ import { useState } from 'react';
 import type { Role } from '@/contract';
 import { Icon, Modal } from '@/components/ui';
 import { cx } from '@/lib/cx';
+import { useNavBadges } from './NavBadges';
 import { NAV, VERIFY_ITEM, activeHref, type NavBadges, type NavItem } from './nav';
 
 /** Most tabs that fit a phone with readable labels. Longer menus show four and a "More" tab. */
@@ -104,5 +105,6 @@ export function TabBarView({ role, badges = {}, className, pathname }: TabBarPro
 /** Phone navigation, fixed to the bottom edge. Hidden above 880px, where the side navigation shows. */
 export function TabBar(props: TabBarProps) {
   const pathname = usePathname();
-  return <TabBarView {...props} pathname={pathname} />;
+  const live = useNavBadges();
+  return <TabBarView {...props} badges={props.badges ?? live ?? undefined} pathname={pathname} />;
 }

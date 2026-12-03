@@ -1,5 +1,6 @@
-import { Suspense, type ReactNode } from 'react';
+import { Fragment, Suspense, type ReactNode } from 'react';
 import type { Role } from '@/contract';
+import type { NavBadgesSource } from './NavBadges';
 import type { NotificationItem } from './NotificationsButton';
 import { SideNav, SideNavView } from './SideNav';
 import { TabBar, TabBarView } from './TabBar';
@@ -12,6 +13,8 @@ export interface AppShellProps {
   userSlot?: ReactNode;
   /** Counts next to navigation items, keyed by href. */
   badges?: NavBadges;
+  /** Fetches live counts for the navigation (used when `badges` is not given). */
+  badgesSource?: NavBadgesSource;
   notifications?: readonly NotificationItem[];
   children: ReactNode;
 }
@@ -21,8 +24,8 @@ export interface AppShellProps {
  * The navigation reads the current path, which is unknown while a page with a dynamic segment is
  * prerendered, so each is wrapped in <Suspense> with an un-highlighted copy as the fallback.
  */
-export function AppShell({ role, userSlot, badges, notifications, children }: AppShellProps) {
-  return (
+export function AppShell({ role, userSlot, badges, badgesSource: Source, notifications, children }: AppShellProps) {
+  const body = (
     <>
       <TopBar role={role} userSlot={userSlot} notifications={notifications} />
       <div className="grid grid-cols-[236px_minmax(0,1fr)] items-start max-[880px]:grid-cols-[minmax(0,1fr)]">
@@ -41,6 +44,7 @@ export function AppShell({ role, userSlot, badges, notifications, children }: Ap
       </Suspense>
     </>
   );
+  return Source ? <Source role={role}>{body}</Source> : <Fragment>{body}</Fragment>;
 }
 
 /** Layout for pages anyone can open: the public top bar and a centred column. */

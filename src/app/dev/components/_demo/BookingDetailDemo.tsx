@@ -2,12 +2,13 @@
 
 import { useState, type ReactNode } from 'react';
 import {
+  BookingHeader,
+  BookingTestsTable,
   NextActionBox,
   PriceBreakdown,
   ProgressTrack,
   SampleSlip,
   SampleSlipSheet,
-  StatusChip,
   Timeline,
   type NextActionTone,
 } from '@/components/booking';
@@ -23,9 +24,6 @@ import {
   Panel,
   PanelBody,
   PanelHeader,
-  Table,
-  Td,
-  Th,
   TwoColumn,
   useToast,
 } from '@/components/ui';
@@ -165,13 +163,9 @@ export function BookingDetailDemo({ backHref = '/dev/components' }: { backHref?:
       <ButtonLink href={backHref} variant="link">
         <Icon name="back" size={16} /> Back
       </ButtonLink>
-      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-[10px]">
-        <h1>{booking.code}</h1>
-        <StatusChip status={booking.status} viewer="buyer" />
-      </div>
-      <p className="mt-1 text-muted">
+      <BookingHeader code={booking.code} status={booking.status} viewer="buyer">
         {booking.item} · batch {booking.batch} · {BUYER_ORG} → {lab.name}
-      </p>
+      </BookingHeader>
 
       <Panel className="mt-4">
         <PanelBody>
@@ -189,29 +183,16 @@ export function BookingDetailDemo({ backHref = '/dev/components' }: { backHref?:
             <PanelHeader>
               <h2>Tests</h2>
             </PanelHeader>
-            <Table>
-              <thead>
-                <tr>
-                  <Th>Test</Th>
-                  <Th>Method</Th>
-                  <Th num>Per sample</Th>
-                  <Th num>TAT</Th>
-                </tr>
-              </thead>
-              <tbody>
-                {tests.map((test) => (
-                  <tr key={test.id}>
-                    <Td>
-                      {test.parameter}
-                      <div className="text-[13px] text-muted">{test.product}</div>
-                    </Td>
-                    <Td className="text-[13px]">{test.method}</Td>
-                    <Td num>{formatINR(test.pricePaise)}</Td>
-                    <Td num>{test.tatDays} d</Td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
+            <BookingTestsTable
+              lines={tests.map((test) => ({
+                id: test.id,
+                parameter: test.parameter,
+                product: test.product,
+                method: test.method,
+                unitPricePaise: test.pricePaise,
+                tatDays: test.tatDays,
+              }))}
+            />
           </Panel>
           <Panel>
             <PanelHeader>

@@ -153,3 +153,28 @@ export function formatFileSize(bytes: number): string {
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
+
+/** A contract wall-clock time (`HH:MM`, 24 h) as people say it: "10:00" -> "10 am", "13:30" -> "1:30 pm". */
+export function formatTimeOfDay(value: string | null | undefined): string {
+  const match = /^(\d{1,2}):(\d{2})$/.exec(value ?? '');
+  if (!match) return EM_DASH;
+  const hour = Number(match[1]);
+  const minutes = match[2];
+  const period = hour < 12 ? 'am' : 'pm';
+  const shown = hour % 12 === 0 ? 12 : hour % 12;
+  return `${shown}${minutes === '00' ? '' : `:${minutes}`} ${period}`;
+}
+
+/** A `YYYY-MM-DD` date moved by whole days. */
+export function addDays(date: string, days: number): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+/** Minutes and seconds until a deadline, for a running countdown: "14:05". "0:00" once passed. */
+export function formatCountdown(deadline: DateInput, now: DateInput = Date.now()): string {
+  const end = toDate(deadline);
+  const start = toDate(now);
+  if (!end || !start) return EM_DASH;
+  const seconds = Math.max(0, Math.ceil((end.getTime() - start.getTime()) / 1000));
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+}

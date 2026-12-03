@@ -13,6 +13,8 @@ export interface Session {
   /** Buyer organisation or lab name; for admins, the team. */
   orgName: string;
   email: string;
+  /** The buyer's default site, the origin of search distances. Null for lab and admin. */
+  siteLabel: string | null;
 }
 
 const ADMIN_ORG_NAME = 'Lab Connect operations';
@@ -24,6 +26,7 @@ export function sessionFromMe(me: Me): Session {
     name: me.user.name,
     orgName: me.labSite?.name ?? me.organisation?.legalName ?? ADMIN_ORG_NAME,
     email: me.user.email,
+    siteLabel: me.defaultSite?.label ?? null,
   };
 }
 

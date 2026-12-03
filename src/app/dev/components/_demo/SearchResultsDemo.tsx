@@ -15,7 +15,8 @@ import {
   Select,
   useToast,
 } from '@/components/ui';
-import { formatDate, formatINR, plural } from '@/lib/format';
+import { LabResultCard } from '@/components/lab';
+import { formatDate, plural } from '@/lib/format';
 import { BUYER_SITE, LABS, NOW, distanceKm, type DemoLab } from './seed';
 
 const DAY = 86_400_000;
@@ -178,53 +179,26 @@ export function SearchResultsDemo() {
       <Panel>
         {results.length ? (
           results.map(({ lab, matches, km, minPaise, bookable }) => (
-            <div
+            <LabResultCard
               key={lab.id}
-              className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-[18px] gap-y-[6px] border-b border-line p-[18px] last:border-b-0 max-[600px]:grid-cols-[minmax(0,1fr)]"
-            >
-              <div>
-                <h3 className="text-[16px]">{lab.name}</h3>
-                <div className="mt-1 flex flex-wrap items-center gap-2 text-[13px] text-muted">
-                  <span>
-                    {lab.area}, {lab.city} · {km.toLocaleString('en-IN')} km
-                  </span>
-                  <span className="font-semibold text-gold">★ {lab.rating.toFixed(1)}</span>
-                  <span>({lab.reviews})</span>
-                  <CertificateChip lab={lab} />
-                </div>
-              </div>
-              <div className="flex flex-col items-end gap-2 text-right max-[600px]:row-start-3 max-[600px]:items-stretch max-[600px]:text-left">
-                <div>
-                  <span className="text-[13px] text-muted">from</span>{' '}
-                  <span className="font-semibold whitespace-nowrap">{formatINR(minPaise)}</span>
-                </div>
+              name={lab.name}
+              place={`${lab.area}, ${lab.city}`}
+              distanceKm={km}
+              rating={{ average: lab.rating, count: lab.reviews }}
+              cert={<CertificateChip lab={lab} />}
+              fromPricePaise={minPaise}
+              tests={matches.slice(0, 3)}
+              matchingTestCount={matches.length}
+              action={
                 <Button
                   size="sm"
                   variant={bookable ? 'primary' : 'default'}
-                  onClick={() => toast(`${lab.name}: the lab page arrives in phase F3.`)}
+                  onClick={() => toast(`${lab.name}: demo only. The real lab page is under Find a lab.`)}
                 >
                   {bookable ? 'View tests and book' : 'View lab'}
                 </Button>
-              </div>
-              <div className="col-span-full mt-[6px] grid gap-1 text-[14px]">
-                {matches.slice(0, 3).map((test) => (
-                  <div key={test.id} className="flex justify-between gap-3 border-t border-dashed border-line pt-[6px]">
-                    <span>
-                      {test.parameter}{' '}
-                      <span className="text-[13px] text-muted">
-                        · {test.product} · {test.method}
-                      </span>
-                    </span>
-                    <span className="text-[13px] whitespace-nowrap">
-                      {formatINR(test.pricePaise)} · {test.tatDays} d
-                    </span>
-                  </div>
-                ))}
-                {matches.length > 3 ? (
-                  <span className="text-[13px] text-muted">+{matches.length - 3} more matching tests</span>
-                ) : null}
-              </div>
-            </div>
+              }
+            />
           ))
         ) : (
           <EmptyState

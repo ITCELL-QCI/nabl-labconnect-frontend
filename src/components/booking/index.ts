@@ -1,4 +1,6 @@
+export * from './BookingHeader';
 export * from './BookingRow';
+export * from './BookingTestsTable';
 export * from './NextActionBox';
 export * from './PriceBreakdown';
 export * from './ProgressTrack';

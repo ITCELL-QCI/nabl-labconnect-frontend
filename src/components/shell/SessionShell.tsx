@@ -4,6 +4,7 @@ import { Loading } from '@/components/ui';
 import { getSession, requireSession } from '@/lib/session';
 import { SessionProvider } from '@/lib/session-context';
 import { AppShell, PublicShell } from './AppShell';
+import type { NavBadgesSource } from './NavBadges';
 import { TopBar, TopBarUserInfo } from './TopBar';
 
 async function SessionUserInfo({ role }: { role: Role }) {
@@ -23,10 +24,19 @@ async function RoleGate({ role, children }: { role: Role; children: ReactNode })
  * route and pre-checked by the proxy); the user's name and the page itself wait for the API to confirm
  * the session. Both waits share one "current user" call.
  */
-export function RoleShell({ role, children }: { role: Role; children: ReactNode }) {
+export function RoleShell({
+  role,
+  badgesSource,
+  children,
+}: {
+  role: Role;
+  badgesSource?: NavBadgesSource;
+  children: ReactNode;
+}) {
   return (
     <AppShell
       role={role}
+      badgesSource={badgesSource}
       userSlot={
         <Suspense fallback={null}>
           <SessionUserInfo role={role} />
@@ -40,11 +50,21 @@ export function RoleShell({ role, children }: { role: Role; children: ReactNode 
   );
 }
 
-async function ShellForSession({ required, children }: { required?: boolean; children: ReactNode }) {
+interface SessionShellProps {
+  required?: boolean;
+  badgesSource?: NavBadgesSource;
+  children: ReactNode;
+}
+
+async function ShellForSession({ required, badgesSource, children }: SessionShellProps) {
   const session = required ? await requireSession() : await getSession();
   if (!session) return <PublicShell>{children}</PublicShell>;
   return (
-    <AppShell role={session.role} userSlot={<TopBarUserInfo role={session.role} user={session} />}>
+    <AppShell
+      role={session.role}
+      badgesSource={badgesSource}
+      userSlot={<TopBarUserInfo role={session.role} user={session} />}
+    >
       <SessionProvider session={session}>{children}</SessionProvider>
     </AppShell>
   );
@@ -55,10 +75,12 @@ async function ShellForSession({ required, children }: { required?: boolean; chi
  * or the public bar when nobody is signed in. With `required`, a visitor without a session is sent
  * to the login page instead. The whole shell waits for the session.
  */
-export function SessionShell({ required, children }: { required?: boolean; children: ReactNode }) {
+export function SessionShell({ required, badgesSource, children }: SessionShellProps) {
   return (
     <Suspense fallback={<TopBar hideSignIn />}>
-      <ShellForSession required={required}>{children}</ShellForSession>
+      <ShellForSession required={required} badgesSource={badgesSource}>
+        {children}
+      </ShellForSession>
     </Suspense>
   );
 }
