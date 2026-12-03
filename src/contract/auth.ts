@@ -23,7 +23,17 @@ import {
 } from './common';
 
 export const PASSWORD_MIN_LENGTH = 8;
-export const passwordSchema = z.string().min(PASSWORD_MIN_LENGTH).max(128);
+
+/** Passwords never contain whitespace: spaces, tabs and line breaks are removed before any length check. */
+export function stripWhitespace(value: string): string {
+  return value.replace(/\s/g, '');
+}
+
+/** A password with its whitespace removed, then checked for length. The cap before stripping bounds the work. */
+const strippedPassword = (min: number) =>
+  z.string().max(512).transform(stripWhitespace).pipe(z.string().min(min).max(128));
+
+export const passwordSchema = strippedPassword(PASSWORD_MIN_LENGTH);
 
 /** Address fields of a buyer site as typed in a form. Shared by sign-up and `POST /buyer/sites`. */
 export const siteInputSchema = z.object({
@@ -54,7 +64,7 @@ export type SignupBody = z.infer<typeof signupBodySchema>;
 /** `POST /auth/login`. Wrong email or password is `INVALID_CREDENTIALS`. */
 export const loginBodySchema = z.object({
   email: emailSchema,
-  password: z.string().min(1).max(128),
+  password: strippedPassword(1),
 });
 export type LoginBody = z.infer<typeof loginBodySchema>;
 

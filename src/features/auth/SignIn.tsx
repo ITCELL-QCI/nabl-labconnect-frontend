@@ -5,7 +5,7 @@ import { useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Button, Field, FormError, Input, Panel } from '@/components/ui';
 import { applyApiError } from '@/lib/forms';
-import { loginResolver, type LoginFormValues } from './forms';
+import { blockWhitespace, loginResolver, type LoginFormValues } from './forms';
 import { useLogin } from './hooks';
 
 /** The sign-in form and the links to sign-up and the lab application. */
@@ -35,7 +35,7 @@ export function SignIn() {
             <Input type="email" autoComplete="username" placeholder="you@company.com" {...register('email')} />
           </Field>
           <Field label="Password" error={errors.password?.message}>
-            <Input type="password" autoComplete="current-password" {...register('password')} />
+            <Input type="password" autoComplete="current-password" onInput={blockWhitespace} {...register('password')} />
           </Field>
           <FormError className="mt-0">{formError}</FormError>
           <Button variant="primary" type="submit" disabled={busy}>
