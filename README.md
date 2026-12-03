@@ -67,7 +67,7 @@ src/
 │   └── booking/               StatusChip, ProgressTrack, MiniTrack, BookingRow, BookingHeader, BookingTestsTable,
 │                              NextActionBox, Timeline, PriceBreakdown, SampleSlip, status.ts (label and tone per status)
 ├── features/                  one folder per area: query hooks (hooks.ts), form logic (forms.ts) and screens
-│   ├── auth/                  login, sign-up, set-password, sign-out, demo accounts
+│   ├── auth/                  login, sign-up, set-password, sign-out
 │   ├── files/                 upload, open through a signed link, FileRow
 │   ├── lab-application/       /join form, admin list, detail and review
 │   ├── lab-profile/           details, request form, tests, slots, holidays, bank account
@@ -164,7 +164,6 @@ There are three roles (`buyer`, `lab`, `admin`, from the contract). The API sets
 - `src/proxy.ts` reads `lc_role` and redirects each visitor to the area the role may open (`src/lib/routes.ts`). This is a convenience, not security.
 - The layout of every signed-in area (`RoleShell`, and `SessionShell required` for the shared booking page) confirms the session with `GET /auth/me` through `requireSession()` and redirects to `/login` when there is none, or to the user's own home when the role does not match. The top bar shows the user's name, role and organisation from that answer; client components read it with `useSession()`.
 - Sign out calls `POST /auth/logout`. When any call made from a signed-in page answers `UNAUTHENTICATED`, the browser is sent to `/login`.
-- `/login` lists the seeded demo accounts (password `demo123`) outside production builds; choosing one fills the form.
 
 ## Forms
 
