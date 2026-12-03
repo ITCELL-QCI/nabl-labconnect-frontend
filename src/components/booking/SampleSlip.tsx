@@ -3,8 +3,10 @@ import { KeyValue } from '@/components/ui';
 import { cx } from '@/lib/cx';
 
 export interface SampleSlipProps {
-  /** Booking code, e.g. LS-24803. The slip shows the sample reference LS-24803-S2. */
+  /** Booking code, e.g. LS-24803. Without `sampleRef` the slip shows the reference LS-24803-S2. */
   bookingCode: string;
+  /** The sample reference from the API (`LS-24803-S2`); built from the code and index when left out. */
+  sampleRef?: string;
   /** 1-based position of this sample. */
   index: number;
   count: number;
@@ -17,9 +19,9 @@ export interface SampleSlipProps {
 }
 
 /** One printable slip to attach to a sample container. No QR code: the reference is read by people. */
-export function SampleSlip({ bookingCode, index, count, batch, item, tests, deliverTo, hazard, className }: SampleSlipProps) {
+export function SampleSlip({ bookingCode, sampleRef, index, count, batch, item, tests, deliverTo, hazard, className }: SampleSlipProps) {
   return (
-    <div className={cx('mb-3 break-inside-avoid rounded-[10px] border-[1.5px] border-dashed border-muted px-4 py-[14px]', className)}>
+    <div className={cx('slip mb-3 break-inside-avoid rounded-[10px] border-[1.5px] border-dashed border-muted px-4 py-[14px]', className)}>
       <div className="flex flex-wrap items-center justify-between gap-[10px]">
         <span className="text-[13px] text-muted">Lab Connect sample slip</span>
         <span className="text-[13px]">
@@ -27,7 +29,7 @@ export function SampleSlip({ bookingCode, index, count, batch, item, tests, deli
         </span>
       </div>
       <div className="text-[22px] font-bold tracking-[.01em]">
-        {bookingCode}-S{index}
+        {sampleRef ?? `${bookingCode}-S${index}`}
       </div>
       <KeyValue
         small

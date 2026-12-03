@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { ApiError } from './api';
-import { applyApiError, errorMessage, numberOrUndefined, paiseToRupees, rupeesToPaise, textOrNull } from './forms';
+import { applyApiError, applyApiErrorWithCodes, errorMessage, numberOrUndefined, paiseToRupees, rupeesToPaise, textOrNull } from './forms';
 
 describe('input text helpers', () => {
   it('textOrNull', () => {
@@ -67,5 +67,31 @@ describe('applyApiError', () => {
 
   it('has a fallback for anything else', () => {
     expect(errorMessage(new TypeError('x'))).toBe('Something went wrong. Please try again.');
+  });
+});
+
+describe('applyApiErrorWithCodes', () => {
+  const mismatch = new ApiError(422, { code: 'BATCH_MISMATCH', message: 'Batch must match the booking (HT-2611-07).' });
+
+  it('puts a business error about one input under that input', () => {
+    const setError = vi.fn();
+    const formMessage = applyApiErrorWithCodes(mismatch, setError, ['confirmedBatchNo'], {
+      BATCH_MISMATCH: 'confirmedBatchNo',
+      COUNT_MISMATCH: 'confirmedCount',
+    });
+    expect(formMessage).toBeNull();
+    expect(setError).toHaveBeenCalledWith('confirmedBatchNo', {
+      type: 'server',
+      message: 'Batch must match the booking (HT-2611-07).',
+    });
+  });
+
+  it('falls back to applyApiError for other errors', () => {
+    const setError = vi.fn();
+    const error = new ApiError(409, { code: 'INVALID_STATE_TRANSITION', message: 'Already dispatched.' });
+    expect(applyApiErrorWithCodes(error, setError, ['confirmedBatchNo'], { BATCH_MISMATCH: 'confirmedBatchNo' })).toBe(
+      'Already dispatched.',
+    );
+    expect(setError).not.toHaveBeenCalled();
   });
 });

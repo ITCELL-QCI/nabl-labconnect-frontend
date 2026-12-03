@@ -104,6 +104,27 @@ export function applyApiError<V extends FieldValues>(
   return errorMessage(error);
 }
 
+/**
+ * Like `applyApiError`, and also puts a business error that is about one input (for example
+ * `BATCH_MISMATCH` on the batch the person typed) under that input with the API's message.
+ * Returns the message for the form as a whole, or null when the error found its input.
+ */
+export function applyApiErrorWithCodes<V extends FieldValues>(
+  error: unknown,
+  setError: UseFormSetError<V>,
+  fields: readonly Path<V>[],
+  fieldOfCode: Readonly<Partial<Record<string, Path<V>>>>,
+): string | null {
+  if (isApiError(error)) {
+    const field = fieldOfCode[error.code];
+    if (field) {
+      setError(field, { type: 'server', message: error.message });
+      return null;
+    }
+  }
+  return applyApiError(error, setError, fields);
+}
+
 /** The text to show for any thrown value: the API's own message when there is one. */
 export function errorMessage(error: unknown): string {
   if (isApiError(error)) return error.message;
