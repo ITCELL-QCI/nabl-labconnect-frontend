@@ -10,7 +10,7 @@ import type { IconName } from '@/components/ui';
 import { formatDate, formatDateTime, formatINR, plural, timeLeft, type DateInput } from '@/lib/format';
 import { CANCELLED_BY_LABEL, HAZARD_LABEL, REJECT_REASON_LABEL, slotText } from './labels';
 
-/** Actions this batch wires up. */
+/** Actions run by the shared dialogs of `ActionDialogs.tsx` (request, decision, counter, cancel before payment). */
 export const WIRED_ACTIONS = [
   'withdraw',
   'cancel',
@@ -23,8 +23,11 @@ export const WIRED_ACTIONS = [
 ] as const;
 export type WiredAction = (typeof WIRED_ACTIONS)[number];
 
-/** Actions whose forms belong to later batches (see `later-actions.ts`). */
-export const LATER_ACTIONS = [
+/**
+ * The rest of the booking journey: payment, slips, dispatch, intake, deviation, reports and
+ * cancelling after payment. Run by `useJourneyActions` (`JourneyActions.tsx`).
+ */
+export const JOURNEY_ACTIONS = [
   'pay',
   'view_slips',
   'record_dispatch',
@@ -34,12 +37,17 @@ export const LATER_ACTIONS = [
   'decline_deviation',
   'download_report',
   'create_share_link',
-  'raise_dispute',
-  'rate',
   'lab_cancel',
   'check_in',
   'upload_report',
   'amend_report',
+] as const;
+export type JourneyAction = (typeof JOURNEY_ACTIONS)[number];
+
+/** Actions whose forms belong to later batches (see `later-actions.ts`): disputes, ratings and the admin's controls. */
+export const LATER_ACTIONS = [
+  'raise_dispute',
+  'rate',
   'close_dispute',
   'clear_flags',
   'admin_cancel',
@@ -47,10 +55,14 @@ export const LATER_ACTIONS = [
 ] as const;
 export type LaterAction = (typeof LATER_ACTIONS)[number];
 
-export type UiAction = WiredAction | LaterAction;
+export type UiAction = WiredAction | JourneyAction | LaterAction;
 
 export function isLaterAction(action: UiAction): action is LaterAction {
   return (LATER_ACTIONS as readonly string[]).includes(action);
+}
+
+export function isJourneyAction(action: UiAction): action is JourneyAction {
+  return (JOURNEY_ACTIONS as readonly string[]).includes(action);
 }
 
 /** The contract action that must be in `allowedActions` for a button to show. `null`: no API action behind it. */

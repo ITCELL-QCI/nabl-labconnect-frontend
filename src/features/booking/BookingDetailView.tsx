@@ -1,6 +1,7 @@
 'use client';
 
-import { useParams } from 'next/navigation';
+import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
+import { useEffect, useState } from 'react';
 import type { BookingDetail, Role } from '@/contract';
 import {
   BookingHeader,
@@ -24,9 +25,19 @@ import {
   PanelBody,
   PanelHeader,
   TwoColumn,
+  useToast,
   type ChipTone,
 } from '@/components/ui';
 import { FileRow } from '@/features/files/FileRow';
+import { InvoicesPanel } from '@/features/payment/InvoicesPanel';
+import {
+  CONFIRM_POLL_MS,
+  PAYMENT_PARAM,
+  paymentNotice,
+  readPaymentReturn,
+  type PaymentNotice,
+} from '@/features/payment/return';
+import { ReportsPanel } from '@/features/reports/ReportsPanel';
 import { isApiError } from '@/lib/api';
 import { errorMessage } from '@/lib/forms';
 import { formatBps, formatDate, formatDateTime, formatINR, timeLeft } from '@/lib/format';
@@ -34,6 +45,7 @@ import { useSession } from '@/lib/session-context';
 import { useNow } from '@/lib/use-now';
 import { useBookingActionUi, type ActionTarget } from './ActionDialogs';
 import { useBooking } from './hooks';
+import { useJourneyActions } from './JourneyActions';
 import {
   DISPATCH_MODE_LABEL,
   FLAG_LABEL,
@@ -44,13 +56,13 @@ import {
   slotText,
 } from './labels';
 import { LATER_ACTION_HINT, LATER_BATCH_ACTIONS_ENABLED } from './later-actions';
-import { isLaterAction, nextAction, stageTimes, type LaterAction, type NextButton } from './next-action';
+import { isJourneyAction, isLaterAction, nextAction, stageTimes, type LaterAction, type NextButton } from './next-action';
 
 const BACK: Record<Role, string> = { buyer: '/bookings', lab: '/lab/bookings', admin: '/admin/bookings' };
 
 /**
- * Handlers of the later-batch actions. Empty in this batch: add `pay: (booking) => ...` and so on
- * as their forms are built. An action without a handler stays disabled (see `later-actions.ts`).
+ * Handlers of the later-batch actions (disputes, ratings, the admin's controls). Empty until their
+ * forms are built; an action without a handler stays disabled (see `later-actions.ts`).
  */
 const LATER_ACTION_HANDLERS: Partial<Record<LaterAction, (booking: BookingDetail) => void>> = {};
 
@@ -234,7 +246,8 @@ function PaymentPanel({ booking, role }: { booking: BookingDetail; role: Role })
 }
 
 function FilesPanel({ booking }: { booking: BookingDetail }) {
-  const count = (booking.testRequestForm ? 1 : 0) + booking.documents.length;
+  const photos = booking.intake?.photos ?? [];
+  const count = (booking.testRequestForm ? 1 : 0) + booking.documents.length + photos.length;
   return (
     <Panel>
       <PanelHeader>
@@ -248,15 +261,39 @@ function FilesPanel({ booking }: { booking: BookingDetail }) {
           {booking.documents.map((file) => (
             <FileRow key={file.id} file={file} label="Document" />
           ))}
+          {photos.map((file) => (
+            <FileRow key={file.id} file={file} label="Intake photo" />
+          ))}
         </PanelBody>
       )}
     </Panel>
   );
 }
 
-function Detail({ booking, role }: { booking: BookingDetail; role: Role }) {
+const PAYMENT_NOTICE: Record<Exclude<PaymentNotice, 'received'>, { tone: 'info' | 'warn' | 'bad'; title: string; text: string }> = {
+  confirming: {
+    tone: 'info',
+    title: 'Confirming your payment…',
+    text: 'The payment gateway is telling us about your payment. This page updates by itself in a moment.',
+  },
+  slow: {
+    tone: 'warn',
+    title: 'Still waiting for the payment confirmation.',
+    text: 'Refresh this page in a minute. If the money left your account you will not be charged twice.',
+  },
+  failed: {
+    tone: 'bad',
+    title: 'Payment failed: the bank declined it.',
+    text: 'No money was taken. Try again or use another method.',
+  },
+};
+
+const REPORT_STAGE: readonly BookingDetail['status'][] = ['IN_TESTING', 'RELEASED', 'DISPUTED', 'CLOSED'];
+
+function Detail({ booking, role, notice }: { booking: BookingDetail; role: Role; notice: PaymentNotice | null }) {
   const now = useNow();
   const actions = useBookingActionUi();
+  const journey = useJourneyActions(booking, role);
   const next = nextAction(booking, role, now);
   const target: ActionTarget = booking;
   const busy = actions.busyId === booking.id;
@@ -268,6 +305,22 @@ function Detail({ booking, role }: { booking: BookingDetail; role: Role }) {
         {spec.label}
       </>
     );
+    if (isJourneyAction(spec.action)) {
+      const handler = journey.handlers[spec.action];
+      const busyLabel = journey.busy[spec.action];
+      return (
+        <Button
+          key={spec.action}
+          variant={spec.variant}
+          disabled={Boolean(busyLabel) || Boolean(spec.disabledReason)}
+          title={spec.disabledReason}
+          onClick={handler}
+        >
+          {spec.icon ? <Icon name={spec.icon} size={16} /> : null}
+          {busyLabel ?? spec.label}
+        </Button>
+      );
+    }
     if (isLaterAction(spec.action)) {
       const handler = LATER_ACTION_HANDLERS[spec.action];
       const enabled = Boolean(handler) || LATER_BATCH_ACTIONS_ENABLED;
@@ -312,6 +365,12 @@ function Detail({ booking, role }: { booking: BookingDetail; role: Role }) {
         </PanelBody>
       </Panel>
 
+      {notice && notice !== 'received' ? (
+        <Banner tone={PAYMENT_NOTICE[notice].tone} title={PAYMENT_NOTICE[notice].title} className="mt-4" flush>
+          {PAYMENT_NOTICE[notice].text}
+        </Banner>
+      ) : null}
+
       <NextActionBox
         key={`${booking.status}-${role}`}
         title={next.title}
@@ -335,12 +394,21 @@ function Detail({ booking, role }: { booking: BookingDetail; role: Role }) {
             </PanelHeader>
             <BookingTestsTable lines={booking.lines} />
           </Panel>
+          {booking.reports.length || REPORT_STAGE.includes(booking.status) ? (
+            <ReportsPanel
+              booking={booking}
+              role={role}
+              onUpload={journey.openUpload}
+              onShare={role === 'buyer' && booking.allowedActions.includes('create_share_link') ? journey.openShare : undefined}
+            />
+          ) : null}
           <SamplePanel booking={booking} role={role} />
           <FilesPanel booking={booking} />
         </div>
         <div>
           {booking.counter ? <CounterPanel booking={booking} role={role} now={now} /> : null}
           <PaymentPanel booking={booking} role={role} />
+          {booking.payment || booking.deadlines.payBy ? <InvoicesPanel bookingId={booking.id} /> : null}
           <Panel>
             <PanelHeader>
               <h2>Activity</h2>
@@ -363,6 +431,7 @@ function Detail({ booking, role }: { booking: BookingDetail; role: Role }) {
         </div>
       </TwoColumn>
       {actions.dialogs}
+      {journey.dialogs}
     </>
   );
 }
@@ -370,9 +439,27 @@ function Detail({ booking, role }: { booking: BookingDetail; role: Role }) {
 /** The booking page shared by the buyer, the lab and the admin. */
 export function BookingDetailView() {
   const { id } = useParams<{ id: string }>();
+  const params = useSearchParams();
+  const router = useRouter();
+  const pathname = usePathname();
+  const { toast } = useToast();
   const session = useSession();
-  const booking = useBooking(id);
   const role = session?.role ?? 'buyer';
+  const returned = readPaymentReturn(params.get(PAYMENT_PARAM));
+  const [returnedAt] = useState(() => Date.now());
+  const now = useNow(returned ? 1000 : 60_000);
+  // While a payment is being confirmed the booking is refreshed every two seconds.
+  const booking = useBooking(id, {
+    pollMs: (data) =>
+      data && paymentNotice(returned, data.status, now - returnedAt) === 'confirming' ? CONFIRM_POLL_MS : 60_000,
+  });
+  const notice = booking.data ? paymentNotice(returned, booking.data.status, now - returnedAt) : null;
+
+  useEffect(() => {
+    if (notice !== 'received') return;
+    toast('Payment received. Print the slips next.');
+    router.replace(pathname, { scroll: false });
+  }, [notice, toast, router, pathname]);
 
   if (booking.isPending) return <Loading />;
   if (booking.isError) {
@@ -396,5 +483,5 @@ export function BookingDetailView() {
       </>
     );
   }
-  return <Detail booking={booking.data} role={role} />;
+  return <Detail booking={booking.data} role={role} notice={notice} />;
 }

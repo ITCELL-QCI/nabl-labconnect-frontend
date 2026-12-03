@@ -11,7 +11,7 @@ import {
   type BookingStatus,
   type Role,
 } from '@/contract';
-import { LATER_ACTIONS, WIRED_ACTIONS, nextAction, nextLine, stageTimes } from './next-action';
+import { JOURNEY_ACTIONS, LATER_ACTIONS, WIRED_ACTIONS, nextAction, nextLine, stageTimes } from './next-action';
 
 const NOW = Date.parse('2026-12-01T10:00:00+05:30');
 const at = (hours: number) => new Date(NOW + hours * 3_600_000).toISOString();
@@ -161,12 +161,12 @@ describe('next action: buyer', () => {
     ]);
   });
 
-  it('pays or cancels after acceptance; paying belongs to a later batch', () => {
+  it('pays or cancels after acceptance', () => {
     const next = nextAction(detail('ACCEPTED', 'buyer'), 'buyer', NOW);
     expect(next.title).toBe('Pay ₹2,066.18 to confirm');
     expect(next.lines[0]).toContain('Pay by 3 Dec, 5:00 am (43 h 0 min left)');
     expect(next.buttons).toEqual([
-      { action: 'pay', label: 'Pay now', variant: 'primary', later: true },
+      { action: 'pay', label: 'Pay now', variant: 'primary', later: false },
       { action: 'cancel', label: 'Cancel booking', later: false },
     ]);
   });
@@ -196,7 +196,7 @@ describe('next action: buyer', () => {
     ]);
   });
 
-  it('shows the later-batch steps in order', () => {
+  it('shows the journey steps in order', () => {
     expect(actions(detail('PAID', 'buyer'), 'buyer')).toEqual(['view_slips', 'record_dispatch', 'cancel_paid']);
     expect(actions(detail('SHIPPED', 'buyer'), 'buyer')).toEqual(['view_slips', 'update_dispatch']);
     expect(actions(detail('DEVIATION_PENDING', 'buyer'), 'buyer')).toEqual(['consent_deviation', 'decline_deviation']);
@@ -260,7 +260,7 @@ describe('next action: lab', () => {
     expect(nextAction(detail('ACCEPTED', 'lab'), 'lab', NOW)).toMatchObject({ tone: 'calm', title: 'Waiting for payment', buttons: [] });
   });
 
-  it('shows the later-batch steps', () => {
+  it('shows the journey steps', () => {
     expect(actions(detail('PAID', 'lab'), 'lab')).toEqual(['lab_cancel']);
     expect(actions(detail('SHIPPED', 'lab'), 'lab')).toEqual(['check_in', 'lab_cancel']);
     expect(actions(detail('IN_TESTING', 'lab'), 'lab')).toEqual(['upload_report']);
@@ -287,7 +287,7 @@ describe('next action: admin', () => {
 
 describe('next action: every role and status', () => {
   it('always has a title, and shows only buttons the API allows', () => {
-    const known = new Set<string>([...WIRED_ACTIONS, ...LATER_ACTIONS]);
+    const known = new Set<string>([...WIRED_ACTIONS, ...JOURNEY_ACTIONS, ...LATER_ACTIONS]);
     for (const role of ROLES) {
       for (const status of BOOKING_STATUSES) {
         const none = nextAction(detail(status, role, { allowedActions: [] }), role, NOW);
@@ -301,14 +301,14 @@ describe('next action: every role and status', () => {
     }
   });
 
-  it('wires exactly the actions of this batch', () => {
+  it('leaves only disputes, ratings and the admin controls for later', () => {
     const wired = new Set<string>();
     for (const role of ROLES) {
       for (const status of BOOKING_STATUSES) {
         for (const button of nextAction(detail(status, role), role, NOW).buttons) if (!button.later) wired.add(button.action);
       }
     }
-    expect([...wired].sort()).toEqual([...WIRED_ACTIONS].sort());
+    expect([...wired].sort()).toEqual([...WIRED_ACTIONS, ...JOURNEY_ACTIONS].sort());
   });
 });
 
