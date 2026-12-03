@@ -1,15 +1,15 @@
 import type { Metadata } from 'next';
-import { PlaceholderPage } from '@/components/shell';
+import { Suspense } from 'react';
+import { Loading } from '@/components/ui';
+import { LabBookings } from '@/features/booking/LabBookings';
 
 export const metadata: Metadata = { title: 'Bookings' };
 
 export default function Page() {
   return (
-    <PlaceholderPage
-      title="Bookings"
-      phase="F4"
-    >
-      Every booking for your lab.
-    </PlaceholderPage>
+    // The filter in the address is only known at request time.
+    <Suspense fallback={<Loading />}>
+      <LabBookings />
+    </Suspense>
   );
 }

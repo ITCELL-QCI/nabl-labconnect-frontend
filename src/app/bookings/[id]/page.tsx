@@ -1,15 +1,15 @@
 import type { Metadata } from 'next';
-import { PlaceholderPage } from '@/components/shell';
+import { Suspense } from 'react';
+import { Loading } from '@/components/ui';
+import { BookingDetailView } from '@/features/booking/BookingDetailView';
 
 export const metadata: Metadata = { title: 'Booking' };
 
 export default function Page() {
   return (
-    <PlaceholderPage
-      title="Booking"
-      phase="F4"
-    >
-      Booking detail for every role: progress, the next action, tests, sample, payment and activity.
-    </PlaceholderPage>
+    // The id in the address is only known at request time.
+    <Suspense fallback={<Loading />}>
+      <BookingDetailView />
+    </Suspense>
   );
 }

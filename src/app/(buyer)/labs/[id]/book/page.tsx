@@ -1,15 +1,15 @@
 import type { Metadata } from 'next';
-import { PlaceholderPage } from '@/components/shell';
+import { Suspense } from 'react';
+import { Loading } from '@/components/ui';
+import { BookTestView } from '@/features/booking/BookTestView';
 
 export const metadata: Metadata = { title: 'Book a test' };
 
 export default function Page() {
   return (
-    <PlaceholderPage
-      title="Book a test"
-      phase="F4"
-    >
-      The booking form: item, batch, samples, dispatch, date and slot, and the lab’s request PDF.
-    </PlaceholderPage>
+    // The lab id and the chosen tests in the address are only known at request time.
+    <Suspense fallback={<Loading />}>
+      <BookTestView />
+    </Suspense>
   );
 }
