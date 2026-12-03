@@ -4,7 +4,7 @@
  * released once every sample is covered by a live report (a draft before release, the released
  * version after). Superseded versions cover nothing.
  */
-import type { BookingDetail, Report, ReportStatus, Sample } from '@/contract';
+import type { BookingAction, Report, ReportStatus, Sample } from '@/contract';
 
 type ReportLike = Pick<Report, 'id' | 'sampleId' | 'status' | 'version' | 'ulr'>;
 
@@ -39,7 +39,12 @@ export function reportCoverage<R extends ReportLike>(samples: readonly Sample[],
  * Whether the lab may release: the API's `uncoveredSampleIds` when it sent them (lab and admin),
  * otherwise the coverage worked out here.
  */
-export function canRelease(booking: Pick<BookingDetail, 'samples' | 'reports' | 'uncoveredSampleIds' | 'allowedActions'>): boolean {
+export function canRelease(booking: {
+  samples: readonly Sample[];
+  reports: readonly ReportLike[];
+  uncoveredSampleIds?: readonly string[];
+  allowedActions: readonly BookingAction[];
+}): boolean {
   if (!booking.allowedActions.includes('release_report')) return false;
   if (booking.uncoveredSampleIds) return booking.uncoveredSampleIds.length === 0;
   return reportCoverage(booking.samples, booking.reports).complete;

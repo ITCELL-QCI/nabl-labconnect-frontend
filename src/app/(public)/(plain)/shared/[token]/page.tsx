@@ -1,15 +1,15 @@
 import type { Metadata } from 'next';
-import { PlaceholderPage } from '@/components/shell';
+import { Suspense } from 'react';
+import { Loading } from '@/components/ui';
+import { SharedReportView } from '@/features/reports/SharedReportView';
 
-export const metadata: Metadata = { title: 'Shared report' };
+export const metadata: Metadata = { title: 'Shared report', robots: { index: false } };
 
 export default function Page() {
   return (
-    <PlaceholderPage
-      title="Shared report"
-      phase="F6"
-    >
-      A report opened from a share link.
-    </PlaceholderPage>
+    // The token in the address is only known at request time.
+    <Suspense fallback={<Loading />}>
+      <SharedReportView />
+    </Suspense>
   );
 }
