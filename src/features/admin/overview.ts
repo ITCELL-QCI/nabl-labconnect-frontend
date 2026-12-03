@@ -85,10 +85,13 @@ export interface StatusFilter {
   label: string;
 }
 
-/** "All", the overview's stages, then every single status. */
+/** "All", the overview's stages of more than one status, then every single status. */
 export const STATUS_FILTERS: readonly StatusFilter[] = [
   { value: '', label: 'All statuses' },
-  ...STAGE_GROUPS.map((group) => ({ value: group.statuses.join(','), label: group.label })),
+  ...STAGE_GROUPS.filter((group) => group.statuses.length > 1).map((group) => ({
+    value: group.statuses.join(','),
+    label: group.label,
+  })),
   ...BOOKING_STATUSES.map((status) => ({ value: status, label: BOOKING_STATUS_META[status].label })),
 ];
 

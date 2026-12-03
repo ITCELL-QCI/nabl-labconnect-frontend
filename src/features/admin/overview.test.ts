@@ -85,7 +85,12 @@ describe('reply timers', () => {
 describe('status filter', () => {
   it('offers all, the stages and every status', () => {
     expect(STATUS_FILTERS[0]).toEqual({ value: '', label: 'All statuses' });
-    expect(STATUS_FILTERS).toHaveLength(1 + STAGE_GROUPS.length + BOOKING_STATUSES.length);
+    expect(STATUS_FILTERS).toHaveLength(1 + 3 + BOOKING_STATUSES.length);
+    expect(new Set(STATUS_FILTERS.map((filter) => filter.value)).size).toBe(STATUS_FILTERS.length);
+    // Every stage tile links to a filter the select offers.
+    for (const tile of overviewTiles(COUNTS)) {
+      if (tile.href) expect(readStatusFilter(new URL(tile.href, 'http://x').searchParams.get('status'))).not.toBe('');
+    }
   });
 
   it('reads only known filters from the address', () => {
