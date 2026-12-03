@@ -2,7 +2,7 @@
 
 The Next.js frontend of Lab Connect, a marketplace for booking NABL-accredited lab tests. This repo is one of two: the API lives in `../lab-connect-api`. The plan, locked decisions and the design reference (`Lab_Connect_Prototype.html`) are in the parent folder.
 
-Current state: phases F0 to F6. On top of the foundation (design tokens, component library, app shell, contract sync) the app has the typed API client, real sessions, login, buyer sign-up, set-password, the lab application with its admin review, the lab profile, bank account verification by the admin, lab search, the lab page, the booking form, the bookings lists, the booking page for all three roles, the lab's decisions (accept, counter, reject), and the rest of the booking journey: payment through the mock checkout, invoices, printable sample slips, dispatch, cancelling after payment, sample intake with deviation consent, report upload, release and amendment, share links, the buyer's Reports page, the shared-report page and the public verify page. Disputes, ratings, payouts, notifications and the admin pages are placeholders that name the phase which builds them.
+Current state: phases F0 to F8. On top of the foundation (design tokens, component library, app shell, contract sync) the app has the typed API client, real sessions, login, buyer sign-up, set-password, the lab application with its admin review, the lab profile, bank account verification by the admin, lab search, the lab page, the booking form, the bookings lists, the booking page for all three roles, the lab's decisions (accept, counter, reject), and the rest of the booking journey: payment through the mock checkout, invoices, printable sample slips, dispatch, cancelling after payment, sample intake with deviation consent, report upload, release and amendment, share links, the buyer's Reports page, the shared-report page and the public verify page. On top of that: the lab's Payouts page (balances, Disburse, payout history, ledger), disputes and ratings on the booking page, the notifications bell, and the admin screens (overview, all bookings, labs with suspend and restore, disputes, refunds, ledger, settings, audit log) with the admin's controls on the booking page.
 
 ## Setup
 
@@ -56,8 +56,9 @@ src/
 ├── components/
 │   ├── ui/                    Button, IconButton, Chip, Panel, Modal, Drawer, Field + inputs, SegmentedControl,
 │   │                          FilterChip, Table, Pager, Banner, Toast, EmptyState, Loading, ErrorState, Stat, KeyValue,
-│   │                          FileUpload, FileListUpload, Icon, PageHeader
-│   ├── shell/                 TopBar, SideNav, TabBar, AppShell, PublicShell, RoleShell, SessionShell, ThemeSwitch, nav.ts
+│   │                          FileUpload, FileListUpload, Icon, PageHeader, StarRating
+│   ├── shell/                 TopBar, SideNav, TabBar, AppShell, PublicShell, RoleShell, SessionShell, ThemeSwitch, nav.ts,
+│   │                          NotificationsButton (the bell; fed by a NotificationsProvider)
 │   ├── lab/                   CertChip (accreditation chip) and its rules, LabResultCard (one search result)
 │   └── booking/               StatusChip, ProgressTrack, MiniTrack, BookingRow, BookingHeader, BookingTestsTable,
 │                              NextActionBox, Timeline, PriceBreakdown, SampleSlip, status.ts (label and tone per status)
@@ -71,13 +72,19 @@ src/
 │   │                          next-action.ts (the next-action box per role and status), estimate.ts, forms.ts,
 │   │                          ActionDialogs (reject, counter, cancel, withdraw), JourneyActions (the rest of the
 │   │                          journey on the booking page), refund.ts (refund previews), rates.ts (live fee rates),
-│   │                          LiveNavBadges, later-actions.ts
 │   ├── payment/               /mock-checkout, return.ts (coming back from the gateway), InvoicesPanel
 │   ├── dispatch/              sample slips (slips.ts, SlipsDialog), record and correct the dispatch
 │   ├── intake/                /lab/intake: find by slip code, CheckInDialog; forms.ts (outcome from the answers)
 │   ├── reports/               /lab/testing, /reports, /verify, /shared/[token]; upload, release, amend, share links;
 │   │                          coverage.ts (which samples the PDFs cover)
-│   └── admin-labs/            bank account verification (panel on the application detail) and the labs table
+│   ├── admin-labs/            the labs table: bank account verification, suspend and restore
+│   ├── admin/                 /admin, /admin/bookings, refunds, ledger, settings, audit log; overview.ts (tiles,
+│   │                          exceptions, status filter), settings.ts (rates as percentages), audit.ts, the admin's
+│   │                          booking dialogs (cancel with full refund, clear flags, process refund)
+│   ├── disputes/              raise and close a dispute, the dispute panel, the buyer's stars, /admin/disputes
+│   ├── lab-money/             /lab/payouts; disburse.ts (eligibility and the Disburse form)
+│   ├── notifications/         the bell's data: polling, mark as read, group.ts (by day in Asia/Kolkata)
+│   └── shell/                 LiveShell: navigation counts and notifications for the signed-in layouts
 └── lib/
     ├── api.ts                 callApi(): the typed client built on the contract's ROUTES; ApiError
     ├── api-server.ts          serverApi(): the same call from a server component, with the visitor's cookies
@@ -167,8 +174,7 @@ Money inputs hold rupees as text and are converted with `rupeesToPaise`; an empt
 - **The booking form holds a slot.** Choosing a slot calls `POST /bookings/slot-hold`; the form shows the hold's remaining time, and when it ends (or the API answers `SLOT_HOLD_EXPIRED` / `SLOT_UNAVAILABLE`) the slot is cleared and the buyer picks again. Files are uploaded first, then the booking references them.
 - **The estimate uses the contract's `computeAmounts`** with the live rates from the public `GET /settings/rates` (`useFeeRates` in `features/booking/rates.ts`); the contract's `DEFAULT_SETTINGS` (`standardFeeRates`) stand in only while they load. The booking page always shows the amounts and rates the API stored.
 - **The booking page is driven by `allowedActions`.** `features/booking/next-action.ts` maps role and status to the title, text and buttons of the next-action box; a button shows only when the API allows its action.
-- **The journey's actions** (pay, slips, dispatch, cancelling after payment, check-in, deviation, reports, share links) run through `useJourneyActions` in `features/booking/JourneyActions.tsx`, which owns their dialogs. Refund amounts shown before a cancellation or a declined deviation come from the contract's `computeRefund` with the live rates (`features/booking/refund.ts`).
-- **Actions of later phases are behind one switch.** Disputes, ratings and the admin controls render as disabled buttons. `features/booking/later-actions.ts` explains how the next phase enables them: add a handler to `LATER_ACTION_HANDLERS` in `BookingDetailView.tsx`.
+- **The journey's actions** (pay, slips, dispatch, cancelling after payment, check-in, deviation, reports, share links, disputes and the admin's controls) run through `useJourneyActions` in `features/booking/JourneyActions.tsx`, which owns their dialogs. Refund amounts shown before a cancellation or a declined deviation come from the contract's `computeRefund` with the booking's own fee rates (the live rates only when an older answer lacks them; `features/booking/refund.ts`). The buyer's rating has no dialog: the box shows five stars in place of the "Rate the lab" button, and a click rates at once.
 
 ## Payment, dispatch, intake and reports
 
@@ -178,7 +184,14 @@ Money inputs hold rupees as text and are converted with `rupeesToPaise`; an empt
 - **Intake.** The receiver types the code and batch from the slip, the count received and five checks. The outcome follows from the answers (`features/intake/forms.ts`): all fine is `accepted`, anything off is `deviation` with a note that lists what was found, and "Reject sample" is `rejected` after showing the refund. At least one photo is needed to check a sample in.
 - **Reports.** The lab uploads its own signed PDF and types the ULR, for the whole booking or one sample, as a draft; "Release to buyer" is enabled once every sample is covered (`features/reports/coverage.ts`, or the API's `uncoveredSampleIds`). An amendment uploads a corrected PDF with a reason under the same ULR; the earlier version is shown superseded. The buyer downloads through short-lived links and makes share links with an expiry (`/shared/[token]` opens them signed out).
 - **Verify.** `/verify?ulr=` shows a ULR's lab, sample, current version and earlier versions. "Check a PDF" computes the file's SHA-256 in the browser (`lib/sha256.ts`, Web Crypto) and sends only the hash.
-- **Navigation badges** come from `GET /bookings` (`viewCounts` for the buyer, `total` of a one-row status query for the lab and the admin). The layouts pass `LiveNavBadges` to the shell.
+- **Navigation badges** come from `GET /bookings` (`viewCounts` for the buyer, `total` of a one-row status query for the lab and the admin) plus pending refunds for the admin. The layouts pass `LiveShell` to the shell, which also feeds the bell.
+
+## Payouts, disputes, notifications and admin
+
+- **Payouts.** `/lab/payouts` shows pending, available and paid-out totals from `GET /lab/balance`. Disburse is enabled only with a verified bank account and something available (`disburseState`); otherwise the reason is shown next to the disabled button. The amount defaults to the whole available balance and may not exceed it.
+- **Disputes.** The buyer raises one (reason and note) while `raise_dispute` is allowed; the admin closes it with a note from the booking page or `/admin/disputes`. A dispute never moves money. The dispute panel shows its status and the admin's note to all three roles.
+- **Notifications.** The bell polls `GET /notifications` every minute (and when the tab regains focus), groups by day, links to the booking (following a link marks it read) and offers "Mark all as read".
+- **Admin.** The overview links each stage tile to `/admin/bookings?status=...`; that list keeps `q`, `status` and `page` in the address. Settings shows rates as percentages (`lib/percent.ts` converts to basis points without floating point) and uploads a new application template before saving. Suspending a lab explains what happens to its open bookings before it is done.
 
 ## Conventions
 
