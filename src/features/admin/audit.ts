@@ -7,11 +7,10 @@ const ACTION_LABEL: Record<string, string> = {
   'lab.create': 'Created a lab',
   'lab.suspend': 'Suspended a lab',
   'lab.restore': 'Restored a lab',
-  'lab.bank_account.verify': 'Verified a bank account',
-  'lab.bank_account.unverify': 'Removed a bank account’s verified mark',
+  'lab_bank_account.verify': 'Verified a bank account',
+  'lab_bank_account.unverify': 'Removed a bank account’s verified mark',
   'settings.update': 'Changed the settings',
   'refund.process': 'Processed a refund',
-  'dispute.close': 'Closed a dispute',
 };
 
 /** "Suspended a lab"; an action without wording is shown as stored. */

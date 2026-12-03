@@ -4,6 +4,7 @@ import { auditActionLabel, auditChanges } from './audit';
 describe('audit log wording', () => {
   it('words known actions and shows others as stored', () => {
     expect(auditActionLabel('lab.suspend')).toBe('Suspended a lab');
+    expect(auditActionLabel('lab_bank_account.unverify')).toBe('Removed a bank account’s verified mark');
     expect(auditActionLabel('something.new')).toBe('something.new');
   });
 
