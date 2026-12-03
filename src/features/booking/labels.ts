@@ -74,6 +74,7 @@ export const REFUND_TRIGGER_LABEL: Record<RefundTrigger, string> = {
   lab_cancel: 'lab cancelled (full refund)',
   intake_rejected: 'sample rejected at intake',
   admin_cancel: 'cancelled by Lab Connect (full refund)',
+  unapplied_payment: 'a payment the booking could not take (full refund)',
 };
 
 export const INTAKE_OUTCOME_LABEL: Record<IntakeOutcome, string> = {

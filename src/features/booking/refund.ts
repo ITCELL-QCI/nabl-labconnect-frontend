@@ -78,6 +78,7 @@ const FEE_NAME: Record<RefundTrigger, string> = {
   intake_rejected: 'intake handling fee',
   lab_cancel: 'fee',
   admin_cancel: 'fee',
+  unapplied_payment: 'fee',
 };
 
 /**
