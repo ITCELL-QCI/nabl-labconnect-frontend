@@ -175,6 +175,7 @@ export function RateLab({ booking }: { booking: BookingDetail }) {
   const value = pending ?? booking.rating?.stars ?? 0;
   return (
     <span className="inline-flex items-center gap-2">
+      {booking.rating ? null : <span className="text-[13px] text-muted">Rate the lab</span>}
       <StarRating
         label="Rate the lab"
         value={value}
