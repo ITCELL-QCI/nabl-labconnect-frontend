@@ -1,9 +1,9 @@
 import { SessionShell } from '@/components/shell/SessionShell';
-import { LiveNavBadges } from '@/features/booking/LiveNavBadges';
+import { LiveShell } from '@/features/shell/LiveShell';
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <SessionShell required badgesSource={LiveNavBadges}>
+    <SessionShell required badgesSource={LiveShell}>
       {children}
     </SessionShell>
   );

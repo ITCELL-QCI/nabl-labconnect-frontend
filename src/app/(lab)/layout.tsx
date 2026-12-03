@@ -1,9 +1,9 @@
 import { RoleShell } from '@/components/shell/SessionShell';
-import { LiveNavBadges } from '@/features/booking/LiveNavBadges';
+import { LiveShell } from '@/features/shell/LiveShell';
 
 export default function Layout({ children }: { children: React.ReactNode }) {
   return (
-    <RoleShell role="lab" badgesSource={LiveNavBadges}>
+    <RoleShell role="lab" badgesSource={LiveShell}>
       {children}
     </RoleShell>
   );
