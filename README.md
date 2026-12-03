@@ -2,7 +2,7 @@
 
 The Next.js frontend of Lab Connect, a marketplace for booking NABL-accredited lab tests. This repo is one of two: the API lives in `../lab-connect-api`. The plan, locked decisions and the design reference (`Lab_Connect_Prototype.html`) are in the parent folder.
 
-Current state: phases F0 to F2. On top of the foundation (design tokens, component library, app shell, contract sync) the app has the typed API client, real sessions, login, buyer sign-up, set-password, the lab application with its admin review, the lab profile, and bank account verification by the admin. The remaining pages are placeholders that name the phase which builds them.
+Current state: phases F0 to F4. On top of the foundation (design tokens, component library, app shell, contract sync) the app has the typed API client, real sessions, login, buyer sign-up, set-password, the lab application with its admin review, the lab profile, bank account verification by the admin, lab search, the lab page, the booking form, the bookings lists, the booking page for all three roles and the lab's decisions (accept, counter, reject). The remaining pages are placeholders that name the phase which builds them.
 
 ## Setup
 
@@ -58,14 +58,18 @@ src/
 │   │                          FilterChip, Table, Pager, Banner, Toast, EmptyState, Loading, ErrorState, Stat, KeyValue,
 │   │                          FileUpload, FileListUpload, Icon, PageHeader
 │   ├── shell/                 TopBar, SideNav, TabBar, AppShell, PublicShell, RoleShell, SessionShell, ThemeSwitch, nav.ts
-│   ├── lab/                   CertChip (accreditation chip) and its rules
-│   └── booking/               StatusChip, ProgressTrack, MiniTrack, BookingRow, NextActionBox, Timeline,
-│                              PriceBreakdown, SampleSlip, status.ts (label and tone per status)
+│   ├── lab/                   CertChip (accreditation chip) and its rules, LabResultCard (one search result)
+│   └── booking/               StatusChip, ProgressTrack, MiniTrack, BookingRow, BookingHeader, BookingTestsTable,
+│                              NextActionBox, Timeline, PriceBreakdown, SampleSlip, status.ts (label and tone per status)
 ├── features/                  one folder per area: query hooks (hooks.ts), form logic (forms.ts) and screens
 │   ├── auth/                  login, sign-up, set-password, sign-out, demo accounts
 │   ├── files/                 upload, open through a signed link, FileRow
 │   ├── lab-application/       /join form, admin list, detail and review
 │   ├── lab-profile/           details, request form, tests, slots, holidays, bank account
+│   ├── search/                /search and /labs/[id]: url.ts (filters in the address), lab.ts (banner, selection)
+│   ├── booking/               /labs/[id]/book, /bookings, /bookings/[id], /lab/requests, /lab/bookings:
+│   │                          next-action.ts (the next-action box per role and status), estimate.ts, forms.ts,
+│   │                          ActionDialogs (reject, counter, cancel, withdraw), LiveNavBadges, later-actions.ts
 │   └── admin-labs/            bank account verification (panel on the application detail) and the labs table
 └── lib/
     ├── api.ts                 callApi(): the typed client built on the contract's ROUTES; ApiError
@@ -77,6 +81,7 @@ src/
     ├── routes.ts              role homes, the lc_role cookie, and which role may open which path
     ├── session.ts             getSession() and requireSession() (server)
     ├── session-context.tsx    useSession() for client components
+    ├── use-now.ts             the current time, refreshed, for countdowns
     └── theme.ts, theme-init.ts  auto/light/dark choice
 ```
 
@@ -148,6 +153,15 @@ There are three roles (`buyer`, `lab`, `admin`, from the contract). The API sets
 A form keeps what its inputs hold (strings, booleans). A pure `toBody` function in the feature's `forms.ts` turns those values into the request body, and `contractResolver(schema, toBody)` validates that body with the contract's Zod schema (through `zodResolver`), so the browser applies the API's rules. Field names equal body paths, which is how messages find their inputs. `applyApiError` puts the API's field messages on the inputs and returns the message to show for the form as a whole. These functions are unit tested without a browser (`forms.test.ts`).
 
 Money inputs hold rupees as text and are converted with `rupeesToPaise`; an empty price is `null` ("price on request").
+
+## Search and bookings
+
+- **Search state lives in the address.** `features/search/url.ts` is the only code that reads or writes `/search?q=&city=&discipline=&tat=&sort=&page=`. The chosen tests travel the same way: `/labs/[id]/book?tests=id,id`. The bookings lists keep `?view=` and `?page=`.
+- **The booking form holds a slot.** Choosing a slot calls `POST /bookings/slot-hold`; the form shows the hold's remaining time, and when it ends (or the API answers `SLOT_HOLD_EXPIRED` / `SLOT_UNAVAILABLE`) the slot is cleared and the buyer picks again. Files are uploaded first, then the booking references them.
+- **The estimate uses the contract's `computeAmounts`.** No endpoint lets a buyer read the platform's current rates, so `features/booking/estimate.ts` (`standardFeeRates`) takes them from the contract's `DEFAULT_SETTINGS`. Replace that one function when such an endpoint exists. The booking page always shows the amounts and rates the API stored.
+- **The booking page is driven by `allowedActions`.** `features/booking/next-action.ts` maps role and status to the title, text and buttons of the next-action box; a button shows only when the API allows its action.
+- **Actions of later phases are behind one switch.** Pay, slips, dispatch, intake, deviation, reports, share links, disputes, ratings, cancelling after payment and the admin controls render as disabled buttons. `features/booking/later-actions.ts` explains how the next phase enables them: add a handler to `LATER_ACTION_HANDLERS` in `BookingDetailView.tsx`.
+- **Navigation badges** come from `GET /bookings` (`viewCounts` for the buyer, `total` of a one-row status query for the lab and the admin). The layouts pass `LiveNavBadges` to the shell.
 
 ## Conventions
 

@@ -52,7 +52,7 @@ function LabPage({ lab, initialIds }: { lab: LabDetail; initialIds: readonly str
   return (
     <>
       {BACK}
-      <PageHeader className="mt-3" title={lab.name} sub={`${lab.address}, ${lab.city} ${lab.pincode}`}>
+      <PageHeader className="mt-3" title={lab.name} sub={lab.address}>
         <Row className="mt-[10px]">
           <CertChip lab={lab} />
           {lab.ratingAvg !== null && lab.ratingCount > 0 ? (

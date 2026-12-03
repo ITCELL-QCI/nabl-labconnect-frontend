@@ -38,6 +38,8 @@ function RequestCard({ item, now, busy, start }: {
 }) {
   const deadline = item.deadlines.labRespondBy;
   const urgent = deadline !== null && Date.parse(deadline) - now < 2 * HOUR;
+  // The API refuses a decision after the deadline; the sweep job then expires the request.
+  const overdue = deadline !== null && Date.parse(deadline) <= now;
   const unpriced = item.lines.some((line) => line.unitPricePaise === null);
   const target = toTarget(item);
   return (
@@ -76,20 +78,23 @@ function RequestCard({ item, now, busy, start }: {
             Includes a “price on request” test: propose changes to set its price before the booking can be accepted.
           </p>
         ) : null}
+        {overdue ? (
+          <p className="text-[13px] text-bad">The time to reply has passed. This request expires shortly.</p>
+        ) : null}
         <Row className="mt-2">
           <Button
             variant="primary"
             size="sm"
-            disabled={busy || unpriced}
+            disabled={busy || unpriced || overdue}
             title={unpriced ? 'Set the price with “Propose changes” first' : undefined}
             onClick={() => start('accept', target)}
           >
             {busy ? 'Accepting…' : 'Accept'}
           </Button>
-          <Button size="sm" disabled={busy} onClick={() => start('counter', target)}>
+          <Button size="sm" disabled={busy || overdue} onClick={() => start('counter', target)}>
             Propose changes
           </Button>
-          <Button size="sm" variant="danger" disabled={busy} onClick={() => start('reject', target)}>
+          <Button size="sm" variant="danger" disabled={busy || overdue} onClick={() => start('reject', target)}>
             Reject
           </Button>
           <ButtonLink href={`/bookings/${item.id}`} variant="link" size="sm">
