@@ -217,6 +217,14 @@ The shorter specs create their lab through the admin's Create lab screen. Every 
 
 `E2E_SKIP_BUILD=1` reuses the last builds. Ports, database, Redis database, bucket and the Mailpit address can be changed with the variables in `e2e/config.mjs`. Traces, screenshots and the HTML report go to `.tmp/e2e/` (`pnpm exec playwright show-trace .tmp/e2e/results/<test>/trace.zip`); on a failure each person's page is saved there too.
 
+## CI and Docker image
+
+`.github/workflows/ci.yml` runs on every pull request and every push to `main`: lint, typecheck, unit tests and build; a contract check against the backend repo (needs the `BACKEND_REPO_TOKEN` secret, a read-only token for `ITCELL-QCI/nabl-labconnect-backend`; skipped with a warning without it); and, on `main` only after both pass, publishes `ghcr.io/itcell-qci/nabl-labconnect-frontend:latest` and `:sha-<commit>`.
+
+The image runs the standalone Next.js server on port 3100. `NEXT_PUBLIC_API_URL` is baked in at build time, because the browser calls the API directly: CI takes it from the repository variable `NEXT_PUBLIC_API_URL` (for example `https://api.example.com/v1`), and refuses to publish without it. A local build: `docker build --build-arg NEXT_PUBLIC_API_URL=http://localhost:3101/v1 -t labconnect-web .`
+
+The end-to-end run is not part of CI; run `pnpm e2e` locally before user acceptance testing.
+
 ## Conventions
 
 - Money is integer paise; show it with `formatINR`. Dates are shown in Asia/Kolkata with `formatDate` and `formatDateTime`. Deadlines use `timeLeft`.
