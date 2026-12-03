@@ -66,6 +66,7 @@ export function CheckInDialog({ target, onClose }: { target: CheckInTarget; onCl
   const [formError, setFormError] = useState<string | null>(null);
   const [rejecting, setRejecting] = useState(false);
   const rejectRef = useRef(false);
+  const topRef = useRef<HTMLDivElement>(null);
   const record = useBookingUpdate(async (input: { id: string; body: RecordIntakeBody; photos: readonly File[] }) => {
     const ids: string[] = [];
     for (const photo of input.photos) ids.push((await uploadFile('intake_photo', photo)).id);
@@ -135,7 +136,14 @@ export function CheckInDialog({ target, onClose }: { target: CheckInTarget; onCl
           </>
         ) : (
           <>
-            <Button variant="danger" onClick={() => setRejecting(true)} disabled={record.isPending}>
+            <Button
+              variant="danger"
+              onClick={() => {
+                setRejecting(true);
+                requestAnimationFrame(() => topRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+              }}
+              disabled={record.isPending}
+            >
               Reject sample
             </Button>
             <Button type="submit" variant="primary" disabled={record.isPending}>
@@ -145,6 +153,12 @@ export function CheckInDialog({ target, onClose }: { target: CheckInTarget; onCl
         )
       }
     >
+      <div ref={topRef} />
+      {rejecting ? (
+        <Banner tone="bad">
+          <b>Reject this sample?</b> It will not be tested. {refundSentence(refund, 'lab')} Say why in the intake note.
+        </Banner>
+      ) : null}
       <Banner tone="info">
         Booking says:{' '}
         <b>
@@ -186,19 +200,21 @@ export function CheckInDialog({ target, onClose }: { target: CheckInTarget; onCl
         </Field>
         <Field
           label="Intake note"
-          optional={outcome === 'accepted'}
-          hint={outcome === 'accepted' ? undefined : 'Needed if anything is off'}
+          optional={problems.length > 0 || outcome === 'accepted'}
+          hint={
+            problems.length
+              ? 'What you found is written into the note for you. Add anything the buyer should know.'
+              : outcome === 'rejected'
+                ? 'Say why the sample cannot be tested.'
+                : 'Needed if anything is off.'
+          }
           className="col-span-full"
           error={errors.note?.message}
         >
           <Textarea {...register('note')} />
         </Field>
       </FieldGrid>
-      {rejecting ? (
-        <Banner tone="bad" className="mt-4">
-          <b>Reject this sample?</b> It will not be tested. {refundSentence(refund, 'lab')} Say why in the intake note.
-        </Banner>
-      ) : problems.length ? (
+      {rejecting ? null : problems.length ? (
         <Banner tone="warn" className="mt-4">
           <b>On hold for the buyer’s consent.</b> Found: {problems.join('; ')}. The buyer agrees to testing or declines for a
           refund.

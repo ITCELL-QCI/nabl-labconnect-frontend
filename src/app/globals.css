@@ -219,6 +219,10 @@
   body:has(> .print-root) > :not(.print-root) {
     display: none !important;
   }
+  .print-root,
+  .print-root * {
+    visibility: visible;
+  }
   .print-root {
     display: block;
     background: white;

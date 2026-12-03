@@ -133,7 +133,7 @@ function DeviationDialog({ booking, decline, onClose }: DialogProps & { decline:
       }
     >
       {booking.intake?.note ? (
-        <Banner tone="warn" title="The lab found:">
+        <Banner tone="warn" title="Intake note:">
           {booking.intake.note}
         </Banner>
       ) : null}

@@ -115,7 +115,7 @@ function UploadForm({ booking }: { booking: BookingDetail }) {
 
   return (
     <form onSubmit={submit} noValidate className="rounded-[10px] border border-line bg-surface-2 p-[14px]">
-      <h3 className="mb-2">Add a report PDF</h3>
+      <h3 className="mb-2">{reportCoverage(booking.samples, booking.reports).complete ? 'Replace a report PDF' : 'Add a report PDF'}</h3>
       <p className="mb-3 text-[13px] text-muted">
         Confirm the booking ID and batch from your worksheet so the report lands on the right sample.
       </p>
