@@ -1,8 +1,10 @@
 'use client';
 
-import type { ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { useEffect, useRef, type ReactNode } from 'react';
 import { NotificationsProvider, type NotificationItem } from '@/components/shell';
 import { errorMessage } from '@/lib/forms';
+import { hasNewNotification, newestAt } from './fresh';
 import { groupNotifications, notificationHref } from './group';
 import { useMarkNotificationsRead, useNotifications } from './hooks';
 
@@ -10,6 +12,19 @@ import { useMarkNotificationsRead, useNotifications } from './hooks';
 export function LiveNotifications({ children }: { children: ReactNode }) {
   const list = useNotifications();
   const mark = useMarkNotificationsRead();
+  const queryClient = useQueryClient();
+
+  // A new notification means something changed elsewhere: fetch the bookings and the admin's lists again.
+  const newest = list.data ? newestAt(list.data.items) : undefined;
+  const seen = useRef<string | null | undefined>(undefined);
+  useEffect(() => {
+    if (newest === undefined) return;
+    if (hasNewNotification(seen.current, newest)) {
+      void queryClient.invalidateQueries({ queryKey: ['bookings'] });
+      void queryClient.invalidateQueries({ queryKey: ['admin'] });
+    }
+    seen.current = newest;
+  }, [newest, queryClient]);
 
   const items: NotificationItem[] = list.data
     ? // Grouped against the current time only once data has arrived, which never happens while prerendering.
