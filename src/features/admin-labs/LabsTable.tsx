@@ -1,13 +1,16 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useForm } from 'react-hook-form';
 import type { AdminLab, BookabilityIssue } from '@/contract';
 import { CertChip } from '@/components/lab';
 import {
   Button,
+  Banner,
   Chip,
   EmptyState,
   ErrorState,
+  Field,
   FormError,
   Input,
   KeyValue,
@@ -18,11 +21,14 @@ import {
   PanelHeader,
   Table,
   Td,
+  Textarea,
   Th,
   useToast,
 } from '@/components/ui';
-import { errorMessage } from '@/lib/forms';
-import { ADMIN_LABS_PAGE_SIZE, useAdminLabs, useVerifyLabBankAccount } from './hooks';
+import { suspendResolver } from '@/features/admin/forms';
+import { applyApiError, errorMessage } from '@/lib/forms';
+import { plural } from '@/lib/format';
+import { ADMIN_LABS_PAGE_SIZE, useAdminLabs, useLabAccreditation, useVerifyLabBankAccount } from './hooks';
 
 const ISSUE_LABEL: Record<BookabilityIssue, string> = {
   no_priced_test: 'No priced test',
@@ -85,12 +91,119 @@ function VerifyBankModal({ lab, onClose }: { lab: AdminLab; onClose: () => void 
   );
 }
 
+/** Suspending explains what happens to the lab's open bookings before it is done. */
+function SuspendLabModal({ lab, onClose }: { lab: AdminLab; onClose: () => void }) {
+  const { toast } = useToast();
+  const change = useLabAccreditation();
+  const [formError, setFormError] = useState<string | null>(null);
+  const {
+    register,
+    handleSubmit,
+    setError,
+    formState: { errors },
+  } = useForm({ resolver: suspendResolver, defaultValues: { reason: '' } });
+  const open = lab.openBookingCount;
+
+  const submit = handleSubmit(({ reason }) => {
+    setFormError(null);
+    change.mutate(
+      { id: lab.id, action: 'suspend', reason },
+      {
+        onSuccess: () => {
+          toast(`${lab.name} suspended.${open ? ` ${plural(open, 'open booking')} flagged.` : ''}`);
+          onClose();
+        },
+        onError: (error) => setFormError(applyApiError(error, setError, ['reason'])),
+      },
+    );
+  });
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      onSubmit={submit}
+      title={`Suspend ${lab.name}?`}
+      footer={
+        <>
+          <Button onClick={onClose} disabled={change.isPending}>
+            Cancel
+          </Button>
+          <Button type="submit" variant="danger" disabled={change.isPending}>
+            {change.isPending ? 'Suspending…' : 'Suspend lab'}
+          </Button>
+        </>
+      }
+    >
+      <Banner tone="warn" title="What happens:">
+        <ul className="mt-1 list-disc pl-5">
+          <li>The lab’s accreditation shows as suspended and buyers can no longer book it.</li>
+          <li>
+            {open
+              ? `Its ${plural(open, 'open booking')} ${open === 1 ? 'gets' : 'get'} the “Lab accreditation changed” flag and ${open === 1 ? 'appears' : 'appear'} among your exceptions. Decide each one: let it continue without the NABL mark, or cancel it with a full refund.`
+              : 'It has no open bookings, so nothing else changes.'}
+          </li>
+          <li>Payments already made stay held; nothing is refunded automatically.</li>
+          <li>Restoring the lab later makes it bookable again but does not clear the flags.</li>
+        </ul>
+      </Banner>
+      <Field label="Reason" hint="Recorded in the audit log." error={errors.reason?.message}>
+        <Textarea placeholder="NABL suspended the certificate on 2 Dec 2026." {...register('reason')} />
+      </Field>
+      <FormError>{formError}</FormError>
+    </Modal>
+  );
+}
+
+function RestoreLabModal({ lab, onClose }: { lab: AdminLab; onClose: () => void }) {
+  const { toast } = useToast();
+  const change = useLabAccreditation();
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Restore ${lab.name}?`}
+      footer={
+        <>
+          <Button onClick={onClose} disabled={change.isPending}>
+            Cancel
+          </Button>
+          <Button
+            variant="primary"
+            disabled={change.isPending}
+            onClick={() =>
+              change.mutate(
+                { id: lab.id, action: 'restore' },
+                {
+                  onSuccess: () => {
+                    toast(`${lab.name} restored`);
+                    onClose();
+                  },
+                },
+              )
+            }
+          >
+            {change.isPending ? 'Restoring…' : 'Restore lab'}
+          </Button>
+        </>
+      }
+    >
+      <p className="text-[14px]">
+        The accreditation becomes active again and buyers can book the lab, unless something else blocks it (an expired
+        certificate, no priced test, or the lab has paused bookings). Flags on its bookings stay until you clear them.
+      </p>
+      <FormError>{change.isError ? errorMessage(change.error) : null}</FormError>
+    </Modal>
+  );
+}
+
 /** Every lab with its accreditation, whether buyers can book it, and its payout bank account to verify. */
 export function LabsTable() {
   const [search, setSearch] = useState('');
   const [q, setQ] = useState('');
   const [page, setPage] = useState(1);
   const [verifying, setVerifying] = useState<AdminLab | null>(null);
+  const [changing, setChanging] = useState<{ lab: AdminLab; action: 'suspend' | 'restore' } | null>(null);
   const labs = useAdminLabs(q, page);
 
   // Search as the admin types, after a short pause.
@@ -105,7 +218,7 @@ export function LabsTable() {
   return (
     <Panel aria-busy={labs.isFetching}>
       <PanelHeader>
-        <h2 className="flex-1">Labs and bank accounts</h2>
+        <h2 className="flex-1">Labs</h2>
         <Input
           type="search"
           aria-label="Search labs"
@@ -162,6 +275,7 @@ export function LabsTable() {
                         </div>
                       </>
                     )}
+                    <div className="text-[13px] text-muted">{plural(lab.openBookingCount, 'open booking')}</div>
                   </Td>
                   <Td>
                     {lab.bankAccount ? (
@@ -176,16 +290,32 @@ export function LabsTable() {
                     )}
                   </Td>
                   <Td num>
-                    {lab.bankAccount ? (
-                      <Button
-                        size="sm"
-                        variant={lab.bankAccount.verified ? 'default' : 'primary'}
-                        aria-label={`${lab.bankAccount.verified ? 'Remove verified mark for' : 'Verify bank account of'} ${lab.name}`}
-                        onClick={() => setVerifying(lab)}
-                      >
-                        {lab.bankAccount.verified ? 'Remove mark' : 'Verify bank account'}
-                      </Button>
-                    ) : null}
+                    <div className="flex flex-col items-end gap-2">
+                      {lab.bankAccount ? (
+                        <Button
+                          size="sm"
+                          variant={lab.bankAccount.verified ? 'default' : 'primary'}
+                          aria-label={`${lab.bankAccount.verified ? 'Remove verified mark for' : 'Verify bank account of'} ${lab.name}`}
+                          onClick={() => setVerifying(lab)}
+                        >
+                          {lab.bankAccount.verified ? 'Remove mark' : 'Verify bank account'}
+                        </Button>
+                      ) : null}
+                      {lab.accreditationStatus === 'suspended' ? (
+                        <Button size="sm" aria-label={`Restore ${lab.name}`} onClick={() => setChanging({ lab, action: 'restore' })}>
+                          Restore
+                        </Button>
+                      ) : lab.accreditationStatus === 'active' ? (
+                        <Button
+                          size="sm"
+                          variant="danger"
+                          aria-label={`Suspend ${lab.name}`}
+                          onClick={() => setChanging({ lab, action: 'suspend' })}
+                        >
+                          Suspend
+                        </Button>
+                      ) : null}
+                    </div>
                   </Td>
                 </tr>
               ))}
@@ -195,6 +325,8 @@ export function LabsTable() {
         </>
       )}
       {verifying ? <VerifyBankModal lab={verifying} onClose={() => setVerifying(null)} /> : null}
+      {changing?.action === 'suspend' ? <SuspendLabModal lab={changing.lab} onClose={() => setChanging(null)} /> : null}
+      {changing?.action === 'restore' ? <RestoreLabModal lab={changing.lab} onClose={() => setChanging(null)} /> : null}
     </Panel>
   );
 }

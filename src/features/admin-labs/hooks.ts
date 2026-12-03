@@ -46,3 +46,25 @@ export function useAdminLab(id: string, nablCertNo: string) {
     },
   });
 }
+
+/**
+ * Suspend a lab's accreditation (it stops being bookable and its open bookings are flagged), or
+ * restore it. The labs, the overview and the booking lists are fetched again.
+ */
+export function useLabAccreditation() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (input: { id: string; action: 'suspend'; reason: string } | { id: string; action: 'restore' }) =>
+      input.action === 'suspend'
+        ? callApi('adminLabSuspend', { params: { id: input.id }, body: { reason: input.reason } })
+        : callApi('adminLabRestore', { params: { id: input.id }, body: {} }),
+    onSuccess: (lab) => {
+      queryClient.setQueryData(keys.one(lab.id), lab);
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: keys.lists }),
+        queryClient.invalidateQueries({ queryKey: ['admin', 'overview'] }),
+        queryClient.invalidateQueries({ queryKey: ['bookings', 'list'] }),
+      ]);
+    },
+  });
+}
