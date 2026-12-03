@@ -15,6 +15,7 @@ export * from './Modal';
 export * from './PageHeader';
 export * from './Pager';
 export * from './Panel';
+export * from './PrintRoot';
 export * from './SegmentedControl';
 export * from './Stat';
 export * from './Table';

@@ -193,7 +193,15 @@
   }
 }
 
-/* Printing: only what sits inside .printable is printed (sample slips). */
+/*
+ * Printing: only what sits inside .printable is printed.
+ * A print root (`.print-root`, a direct child of <body> rendered by `PrintRoot`) takes the whole
+ * paper: every other part of the page is removed from the print layout, so the slips flow over as
+ * many pages as they need with no blank pages behind them. It is hidden on screen.
+ */
+.print-root {
+  display: none;
+}
 @media print {
   body * {
     visibility: hidden;
@@ -207,5 +215,19 @@
     left: 0;
     top: 0;
     width: 100%;
+  }
+  body:has(> .print-root) > :not(.print-root) {
+    display: none !important;
+  }
+  .print-root {
+    display: block;
+    background: white;
+    color: black;
+  }
+  .print-root .printable {
+    position: static;
+  }
+  .print-root .slip {
+    border-color: black;
   }
 }

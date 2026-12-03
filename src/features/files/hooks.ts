@@ -17,28 +17,39 @@ export function useUploadFile(kind: FileKind) {
 }
 
 /**
- * Opens a stored file in a new tab through a short-lived signed link from `GET /files/:id`.
- * The tab is opened during the click and pointed at the link once it arrives, so pop-up blockers allow it.
+ * Opens a short-lived signed link in a new tab. The tab is opened during the click and pointed at
+ * the link once it arrives, so pop-up blockers allow it. `key` names what is opening, for a busy state.
  */
-export function useOpenFile() {
+export function useOpenLink() {
   const { toast } = useToast();
-  const [openingId, setOpeningId] = useState<string | null>(null);
+  const [openingKey, setOpeningKey] = useState<string | null>(null);
   const open = useCallback(
-    async (fileId: string) => {
+    async (key: string, fetchLink: () => Promise<{ url: string }>) => {
       const tab = window.open('', '_blank');
-      setOpeningId(fileId);
+      setOpeningKey(key);
       try {
-        const link = await callApi('fileGet', { params: { id: fileId } });
-        if (tab) tab.location.href = link.download.url;
-        else window.location.assign(link.download.url);
+        const link = await fetchLink();
+        if (tab) tab.location.href = link.url;
+        else window.location.assign(link.url);
       } catch (error) {
         tab?.close();
         toast(errorMessage(error), { tone: 'bad' });
       } finally {
-        setOpeningId(null);
+        setOpeningKey(null);
       }
     },
     [toast],
   );
-  return { open, openingId };
+  return { open, openingKey };
+}
+
+/** Opens a stored file in a new tab through a short-lived signed link from `GET /files/:id`. */
+export function useOpenFile() {
+  const { open: openLink, openingKey } = useOpenLink();
+  const open = useCallback(
+    (fileId: string) =>
+      openLink(fileId, async () => (await callApi('fileGet', { params: { id: fileId } })).download),
+    [openLink],
+  );
+  return { open, openingId: openingKey };
 }
