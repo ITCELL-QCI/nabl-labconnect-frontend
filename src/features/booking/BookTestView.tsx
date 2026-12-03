@@ -298,7 +298,6 @@ function BookingForm({ lab, lines }: { lab: LabDetail; lines: readonly PublicTes
                 </Field>
                 <Field
                   label="Slot"
-                  hint={lab.receivingHours ? `Receiving hours: ${lab.receivingHours}` : undefined}
                   error={
                     slotError ??
                     (availability.isError ? errorMessage(availability.error) : undefined) ??
@@ -323,6 +322,10 @@ function BookingForm({ lab, lines }: { lab: LabDetail; lines: readonly PublicTes
                       </option>
                     ))}
                   </Select>
+                  {/* Under the select, not as a hint above it, so the select lines up with the date input. */}
+                  {lab.receivingHours ? (
+                    <span className="text-[13px] text-muted">Receiving hours: {lab.receivingHours}</span>
+                  ) : null}
                 </Field>
                 {holdSlot.isPending ? (
                   <p className="col-span-full text-[13px] text-muted" role="status">
