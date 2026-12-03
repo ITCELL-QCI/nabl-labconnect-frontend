@@ -2,7 +2,7 @@
 
 The Next.js frontend of Lab Connect, a marketplace for booking NABL-accredited lab tests. This repo is one of two: the API lives in `../lab-connect-api`. The plan, locked decisions and the design reference (`Lab_Connect_Prototype.html`) are in the parent folder.
 
-Current state: phases F0 to F4. On top of the foundation (design tokens, component library, app shell, contract sync) the app has the typed API client, real sessions, login, buyer sign-up, set-password, the lab application with its admin review, the lab profile, bank account verification by the admin, lab search, the lab page, the booking form, the bookings lists, the booking page for all three roles and the lab's decisions (accept, counter, reject). The remaining pages are placeholders that name the phase which builds them.
+Current state: phases F0 to F6. On top of the foundation (design tokens, component library, app shell, contract sync) the app has the typed API client, real sessions, login, buyer sign-up, set-password, the lab application with its admin review, the lab profile, bank account verification by the admin, lab search, the lab page, the booking form, the bookings lists, the booking page for all three roles, the lab's decisions (accept, counter, reject), and the rest of the booking journey: payment through the mock checkout, invoices, printable sample slips, dispatch, cancelling after payment, sample intake with deviation consent, report upload, release and amendment, share links, the buyer's Reports page, the shared-report page and the public verify page. Disputes, ratings, payouts, notifications and the admin pages are placeholders that name the phase which builds them.
 
 ## Setup
 
@@ -69,7 +69,14 @@ src/
 │   ├── search/                /search and /labs/[id]: url.ts (filters in the address), lab.ts (banner, selection)
 │   ├── booking/               /labs/[id]/book, /bookings, /bookings/[id], /lab/requests, /lab/bookings:
 │   │                          next-action.ts (the next-action box per role and status), estimate.ts, forms.ts,
-│   │                          ActionDialogs (reject, counter, cancel, withdraw), LiveNavBadges, later-actions.ts
+│   │                          ActionDialogs (reject, counter, cancel, withdraw), JourneyActions (the rest of the
+│   │                          journey on the booking page), refund.ts (refund previews), rates.ts (live fee rates),
+│   │                          LiveNavBadges, later-actions.ts
+│   ├── payment/               /mock-checkout, return.ts (coming back from the gateway), InvoicesPanel
+│   ├── dispatch/              sample slips (slips.ts, SlipsDialog), record and correct the dispatch
+│   ├── intake/                /lab/intake: find by slip code, CheckInDialog; forms.ts (outcome from the answers)
+│   ├── reports/               /lab/testing, /reports, /verify, /shared/[token]; upload, release, amend, share links;
+│   │                          coverage.ts (which samples the PDFs cover)
 │   └── admin-labs/            bank account verification (panel on the application detail) and the labs table
 └── lib/
     ├── api.ts                 callApi(): the typed client built on the contract's ROUTES; ApiError
@@ -158,9 +165,19 @@ Money inputs hold rupees as text and are converted with `rupeesToPaise`; an empt
 
 - **Search state lives in the address.** `features/search/url.ts` is the only code that reads or writes `/search?q=&city=&discipline=&tat=&sort=&page=`. The chosen tests travel the same way: `/labs/[id]/book?tests=id,id`. The bookings lists keep `?view=` and `?page=`.
 - **The booking form holds a slot.** Choosing a slot calls `POST /bookings/slot-hold`; the form shows the hold's remaining time, and when it ends (or the API answers `SLOT_HOLD_EXPIRED` / `SLOT_UNAVAILABLE`) the slot is cleared and the buyer picks again. Files are uploaded first, then the booking references them.
-- **The estimate uses the contract's `computeAmounts`.** No endpoint lets a buyer read the platform's current rates, so `features/booking/estimate.ts` (`standardFeeRates`) takes them from the contract's `DEFAULT_SETTINGS`. Replace that one function when such an endpoint exists. The booking page always shows the amounts and rates the API stored.
+- **The estimate uses the contract's `computeAmounts`** with the live rates from the public `GET /settings/rates` (`useFeeRates` in `features/booking/rates.ts`); the contract's `DEFAULT_SETTINGS` (`standardFeeRates`) stand in only while they load. The booking page always shows the amounts and rates the API stored.
 - **The booking page is driven by `allowedActions`.** `features/booking/next-action.ts` maps role and status to the title, text and buttons of the next-action box; a button shows only when the API allows its action.
-- **Actions of later phases are behind one switch.** Pay, slips, dispatch, intake, deviation, reports, share links, disputes, ratings, cancelling after payment and the admin controls render as disabled buttons. `features/booking/later-actions.ts` explains how the next phase enables them: add a handler to `LATER_ACTION_HANDLERS` in `BookingDetailView.tsx`.
+- **The journey's actions** (pay, slips, dispatch, cancelling after payment, check-in, deviation, reports, share links) run through `useJourneyActions` in `features/booking/JourneyActions.tsx`, which owns their dialogs. Refund amounts shown before a cancellation or a declined deviation come from the contract's `computeRefund` with the live rates (`features/booking/refund.ts`).
+- **Actions of later phases are behind one switch.** Disputes, ratings and the admin controls render as disabled buttons. `features/booking/later-actions.ts` explains how the next phase enables them: add a handler to `LATER_ACTION_HANDLERS` in `BookingDetailView.tsx`.
+
+## Payment, dispatch, intake and reports
+
+- **Paying.** "Pay now" starts a payment (`POST /bookings/:id/payments`) with a fresh idempotency key per click and sends the browser to the returned `checkoutUrl`. With the API's mock gateway that is this app's `/mock-checkout?order=`, which shows the order, a method choice, "Pay" and "Simulate failed payment". The mock gateway answers with the booking page's address; the checkout page adds `?payment=paid|failed`. The booking changes only through the gateway's webhook, so on `paid` the booking page says "Confirming your payment…" and refreshes every two seconds until the status moves (`features/payment/return.ts`); on `failed` it says no money was taken.
+- **Sample slips** come from `GET /bookings/:id/slips`, one `SampleSlip` per sample, with packing instructions. Printing uses the browser's print: `PrintRoot` renders the slips straight into `<body>`, and the print rules in `globals.css` remove everything else from the paper.
+- **Dispatch.** Count and batch are typed again; the API's `COUNT_MISMATCH` and `BATCH_MISMATCH` messages appear under those fields (`applyApiErrorWithCodes` in `lib/forms.ts`). Afterwards only the courier name, AWB and expected arrival can be corrected, and only what changed is sent.
+- **Intake.** The receiver types the code and batch from the slip, the count received and five checks. The outcome follows from the answers (`features/intake/forms.ts`): all fine is `accepted`, anything off is `deviation` with a note that lists what was found, and "Reject sample" is `rejected` after showing the refund. At least one photo is needed to check a sample in.
+- **Reports.** The lab uploads its own signed PDF and types the ULR, for the whole booking or one sample, as a draft; "Release to buyer" is enabled once every sample is covered (`features/reports/coverage.ts`, or the API's `uncoveredSampleIds`). An amendment uploads a corrected PDF with a reason under the same ULR; the earlier version is shown superseded. The buyer downloads through short-lived links and makes share links with an expiry (`/shared/[token]` opens them signed out).
+- **Verify.** `/verify?ulr=` shows a ULR's lab, sample, current version and earlier versions. "Check a PDF" computes the file's SHA-256 in the browser (`lib/sha256.ts`, Web Crypto) and sends only the hash.
 - **Navigation badges** come from `GET /bookings` (`viewCounts` for the buyer, `total` of a one-row status query for the lab and the admin). The layouts pass `LiveNavBadges` to the shell.
 
 ## Conventions
