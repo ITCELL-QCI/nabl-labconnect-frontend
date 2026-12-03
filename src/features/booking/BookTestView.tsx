@@ -44,6 +44,7 @@ import { applyApiError, errorMessage } from '@/lib/forms';
 import { addDays, formatBps, formatCountdown, formatDate, formatINR, plural, todayInKolkata } from '@/lib/format';
 import { useNow } from '@/lib/use-now';
 import { estimateBooking } from './estimate';
+import { useFeeRates } from './rates';
 import { BOOKING_FIELDS, bookingDefaults, bookingResolver } from './forms';
 import { useCreateBooking, useDuplicateBatch, useSlotHold } from './hooks';
 import { DISPATCH_MODE_CHOICE, HAZARD_LABEL, slotText } from './labels';
@@ -65,7 +66,12 @@ function EstimatePanel({ lines, sampleCount, children }: {
   sampleCount: string;
   children: React.ReactNode;
 }) {
-  const estimate = estimateBooking(lines.map((line) => line.pricePaise), sampleCount);
+  const live = useFeeRates();
+  const estimate = estimateBooking(
+    lines.map((line) => line.pricePaise),
+    sampleCount,
+    live.live ? live.rates : undefined,
+  );
   const { amounts, rates } = estimate;
   return (
     <Panel className="sticky top-[calc(74px+env(safe-area-inset-top,0px))] max-[980px]:static">
@@ -103,7 +109,7 @@ function EstimatePanel({ lines, sampleCount, children }: {
         {children}
         <p className="mt-[10px] text-[13px] text-muted">
           No payment now. The lab can accept, decline or propose a new date, price or quantity. Tax and fee are shown at the
-          platform’s standard rates; the exact amounts are fixed when the request is sent.
+          platform’s current rates; the exact amounts are fixed when the request is sent.
         </p>
       </PanelBody>
     </Panel>

@@ -8,13 +8,9 @@ import {
 } from '@/contract';
 
 /**
- * The rates the estimate uses.
- *
- * The contract has no endpoint a buyer may call to read the platform's current rates
- * (`GET /admin/settings` is admin only), so this returns the contract's `DEFAULT_SETTINGS`.
- * If the admin changes a rate the estimate drifts until such an endpoint exists; the booking
- * itself always carries the real amounts, computed by the API when the request is sent.
- * This function is the single place to switch to the real source.
+ * The rates the estimate falls back to while the live ones (`useFeeRates`, from the public
+ * `GET /settings/rates`) are loading: the contract's `DEFAULT_SETTINGS`. The booking itself
+ * always carries the real amounts, computed by the API when the request is sent.
  */
 export function standardFeeRates(): AmountRates {
   return {

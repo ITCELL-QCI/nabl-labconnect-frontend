@@ -38,17 +38,26 @@ export function useBookings(query: ListQuery, options: { enabled?: boolean } = {
   });
 }
 
-/** One booking. Refreshed every minute while open, because the other side and the timers change it. */
-export function useBooking(id: string) {
+/**
+ * One booking. Refreshed every minute while open, because the other side and the timers change it;
+ * `pollMs` asks for other refreshes, possibly depending on the booking (faster while a payment is
+ * being confirmed).
+ */
+export function useBooking(
+  id: string,
+  options: { pollMs?: number | false | ((booking: BookingDetail | undefined) => number | false); enabled?: boolean } = {},
+) {
+  const { pollMs } = options;
   return useQuery({
     queryKey: bookingKeys.detail(id),
     queryFn: () => callApi('bookingDetail', { params: { id } }),
-    refetchInterval: 60_000,
+    refetchInterval: (query) => (typeof pollMs === 'function' ? pollMs(query.state.data) : (pollMs ?? 60_000)),
     refetchOnWindowFocus: true,
+    enabled: options.enabled,
   });
 }
 
-/** The actions of this batch. Each answers with the updated booking. */
+/** Booking actions without a form of their own. Each answers with the updated booking. */
 export type BookingActionInput =
   | { type: 'withdraw'; id: string }
   | { type: 'cancel'; id: string; body: CancelBookingBody }
@@ -56,7 +65,10 @@ export type BookingActionInput =
   | { type: 'reject'; id: string; body: RejectBookingBody }
   | { type: 'counter'; id: string; body: CounterBookingBody }
   | { type: 'accept_counter'; id: string }
-  | { type: 'decline_counter'; id: string };
+  | { type: 'decline_counter'; id: string }
+  | { type: 'consent_deviation'; id: string }
+  | { type: 'decline_deviation'; id: string }
+  | { type: 'release'; id: string };
 
 function sendAction(input: BookingActionInput): Promise<BookingDetail> {
   const params = { id: input.id };
@@ -75,6 +87,12 @@ function sendAction(input: BookingActionInput): Promise<BookingDetail> {
       return callApi('bookingCounterAccept', { params, body: {} });
     case 'decline_counter':
       return callApi('bookingCounterDecline', { params, body: {} });
+    case 'consent_deviation':
+      return callApi('bookingDeviationConsent', { params, body: {} });
+    case 'decline_deviation':
+      return callApi('bookingDeviationDecline', { params, body: {} });
+    case 'release':
+      return callApi('bookingRelease', { params, body: {} });
   }
 }
 
@@ -84,15 +102,34 @@ function sendAction(input: BookingActionInput): Promise<BookingDetail> {
  * fetched again too: a refusal usually means it changed under the page.
  */
 export function useBookingAction() {
+  return useBookingUpdate(sendAction);
+}
+
+/**
+ * A mutation whose answer is the updated booking (every `POST /bookings/:id/...` answers so):
+ * the answer replaces the cached booking and the lists are fetched again; after a refusal the
+ * booking is fetched again.
+ */
+export function useBookingUpdate<I extends { id: string }>(send: (input: I) => Promise<BookingDetail>) {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: sendAction,
+    mutationFn: send,
     onSuccess: (booking) => {
       queryClient.setQueryData(bookingKeys.detail(booking.id), booking);
       return queryClient.invalidateQueries({ queryKey: bookingKeys.lists });
     },
     onError: (_error, input) => queryClient.invalidateQueries({ queryKey: bookingKeys.detail(input.id) }),
   });
+}
+
+/** Fetches the booking and the lists again, after a change whose answer is not the booking. */
+export function useRefreshBooking() {
+  const queryClient = useQueryClient();
+  return (id: string) =>
+    Promise.all([
+      queryClient.invalidateQueries({ queryKey: bookingKeys.detail(id) }),
+      queryClient.invalidateQueries({ queryKey: bookingKeys.lists }),
+    ]);
 }
 
 /** Reserves one place in a slot while the buyer fills in the form. A new hold replaces the buyer's old one. */
