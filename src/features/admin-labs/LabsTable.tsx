@@ -139,16 +139,18 @@ function SuspendLabModal({ lab, onClose }: { lab: AdminLab; onClose: () => void 
         <ul className="mt-1 list-disc pl-5">
           <li>The lab’s accreditation shows as suspended and buyers can no longer book it.</li>
           {open ? (
-            <>
-              <li>Its {plural(open, 'open booking')} change at once:</li>
-              <li>Requests still waiting on the lab or on a buyer’s answer are rejected; buyers are told to choose another lab.</li>
-              <li>Accepted bookings that are not paid yet are cancelled. Nothing is refunded because nothing was paid.</li>
-              <li>
-                Paid bookings without a released report get the “Lab accreditation changed” flag and appear among your
-                exceptions. The buyer may continue without the NABL mark or ask you to cancel with a full refund.
-              </li>
-              <li>Released reports, disputes and closed bookings are not touched.</li>
-            </>
+            <li>
+              Its {plural(open, 'open booking')} change at once:
+              <ul className="mt-1 list-[circle] pl-5">
+                <li>Requests still waiting on the lab or on a buyer’s answer are rejected; buyers are told to choose another lab.</li>
+                <li>Accepted bookings that are not paid yet are cancelled. Nothing is refunded because nothing was paid.</li>
+                <li>
+                  Paid bookings without a released report get the “Lab accreditation changed” flag and appear among your
+                  exceptions. The buyer may continue without the NABL mark or ask you to cancel with a full refund.
+                </li>
+                <li>Released reports, disputes and closed bookings are not touched.</li>
+              </ul>
+            </li>
           ) : (
             <li>It has no open bookings, so nothing else changes.</li>
           )}
@@ -263,7 +265,7 @@ export function LabsTable() {
             <tbody>
               {labs.data.items.map((lab) => (
                 <tr key={lab.id}>
-                  <Td className="min-w-[200px]">
+                  <Td className="min-w-[180px]">
                     {lab.name}
                     <div className="text-[13px] text-muted">
                       {lab.contactName} · {lab.contactEmail}
@@ -293,23 +295,22 @@ export function LabsTable() {
                         <div className="mt-1 text-[13px] text-muted">
                           {lab.bankAccount.accountNoMasked} · {lab.bankAccount.ifsc}
                         </div>
+                        <Button
+                          size="sm"
+                          variant={lab.bankAccount.verified ? 'link' : 'primary'}
+                          className="mt-2"
+                          aria-label={`${lab.bankAccount.verified ? 'Remove verified mark for' : 'Verify bank account of'} ${lab.name}`}
+                          onClick={() => setVerifying(lab)}
+                        >
+                          {lab.bankAccount.verified ? 'Remove mark' : 'Verify'}
+                        </Button>
                       </>
                     ) : (
                       <span className="text-muted">Not added</span>
                     )}
                   </Td>
                   <Td num>
-                    <div className="flex flex-col items-end gap-2">
-                      {lab.bankAccount ? (
-                        <Button
-                          size="sm"
-                          variant={lab.bankAccount.verified ? 'default' : 'primary'}
-                          aria-label={`${lab.bankAccount.verified ? 'Remove verified mark for' : 'Verify bank account of'} ${lab.name}`}
-                          onClick={() => setVerifying(lab)}
-                        >
-                          {lab.bankAccount.verified ? 'Remove mark' : 'Verify bank account'}
-                        </Button>
-                      ) : null}
+                    <div className="flex justify-end">
                       {lab.accreditationStatus === 'suspended' ? (
                         <Button size="sm" aria-label={`Restore ${lab.name}`} onClick={() => setChanging({ lab, action: 'restore' })}>
                           Restore
