@@ -159,7 +159,9 @@ const file = await callApi('fileUpload', { body: { kind: 'application_form' }, f
 
 ## Sessions and roles
 
-There are three roles (`buyer`, `lab`, `admin`, from the contract). The API sets two cookies at login: `lc_session` (httpOnly, the session) and `lc_role` (readable, a routing hint).
+There are three roles (`buyer`, `lab`, `admin`, from the contract). The API sets two cookies when a sign-in is finished: `lc_session` (httpOnly, the session) and `lc_role` (readable, a routing hint).
+
+Signing in takes two steps (`features/auth/SignIn.tsx`): email and password (`POST /auth/login`), then the 6-digit code the API emails (`POST /auth/login/verify`). The code step shows where the code went, a countdown to its expiry, and a resend link once the API's cooldown has passed (`POST /auth/login/resend`). An expired, closed or throttled sign-in goes back to the password step with the API's message. In development the API's `LOGIN_CODE_DEMO=000000` makes every code `000000`; otherwise read it in Mailpit (http://localhost:8026). The e2e run uses real codes and reads them from Mailpit.
 
 - `src/proxy.ts` reads `lc_role` and redirects each visitor to the area the role may open (`src/lib/routes.ts`). This is a convenience, not security.
 - The layout of every signed-in area (`RoleShell`, and `SessionShell required` for the shared booking page) confirms the session with `GET /auth/me` through `requireSession()` and redirects to `/login` when there is none, or to the user's own home when the role does not match. The top bar shows the user's name, role and organisation from that answer; client components read it with `useSession()`.
