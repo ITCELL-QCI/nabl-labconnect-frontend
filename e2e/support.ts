@@ -61,16 +61,22 @@ interface MailpitSummary {
   Subject: string;
 }
 
-/** Waits for the newest email to `to` whose subject contains `subject`, and returns its text. */
-export async function waitForEmail(to: string, subject: string): Promise<string> {
+async function searchEmails(to: string): Promise<MailpitSummary[]> {
+  const query = encodeURIComponent(`to:"${to}"`);
+  const response = await fetch(`${E2E.mailpitUrl}/api/v1/search?query=${query}`);
+  return ((await response.json()) as { messages: MailpitSummary[] }).messages;
+}
+
+/**
+ * Waits for the newest email to `to` whose subject contains `subject`, and returns its text. Emails
+ * whose ids are in `ignore` (taken before the action that sends the new one) do not count.
+ */
+export async function waitForEmail(to: string, subject: string, ignore: ReadonlySet<string> = new Set()): Promise<string> {
   let found: MailpitSummary | undefined;
   await expect
     .poll(
       async () => {
-        const query = encodeURIComponent(`to:"${to}"`);
-        const response = await fetch(`${E2E.mailpitUrl}/api/v1/search?query=${query}`);
-        const data = (await response.json()) as { messages: MailpitSummary[] };
-        found = data.messages.find((message) => message.Subject.includes(subject));
+        found = (await searchEmails(to)).find((message) => message.Subject.includes(subject) && !ignore.has(message.ID));
         return Boolean(found);
       },
       { message: `email "${subject}" to ${to}`, timeout: 30_000 },
@@ -99,11 +105,18 @@ export async function visit(page: Page, path: string): Promise<void> {
   await page.waitForLoadState('networkidle');
 }
 
+/** Signs in through both steps: the password, then the code from the email the API sends to Mailpit. */
 export async function signIn(page: Page, email: string, password: string): Promise<void> {
   await visit(page, '/login');
+  const earlier = new Set((await searchEmails(email)).map((message) => message.ID));
   await page.getByLabel('Email').fill(email);
   await page.getByLabel('Password').fill(password);
   await page.getByRole('button', { name: 'Sign in' }).click();
+  const text = await waitForEmail(email, 'login code', earlier);
+  const code = text.match(/\b\d{6}\b/)?.[0];
+  if (!code) throw new Error(`No login code in the email to ${email}:\n${text}`);
+  await page.getByLabel('Login code').fill(code);
+  await page.getByRole('button', { name: 'Verify and sign in' }).click();
   await expect(page).not.toHaveURL(/\/login/);
 }
 
