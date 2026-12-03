@@ -3,18 +3,17 @@
 import type { ReactNode } from 'react';
 import { NotificationsProvider, type NotificationItem } from '@/components/shell';
 import { errorMessage } from '@/lib/forms';
-import { useNow } from '@/lib/use-now';
 import { groupNotifications, notificationHref } from './group';
 import { useMarkNotificationsRead, useNotifications } from './hooks';
 
 /** Feeds the bell in the top bar below it with the signed-in user's notifications. */
 export function LiveNotifications({ children }: { children: ReactNode }) {
-  const now = useNow();
   const list = useNotifications();
   const mark = useMarkNotificationsRead();
 
   const items: NotificationItem[] = list.data
-    ? groupNotifications(list.data.items, now).flatMap((group) =>
+    ? // Grouped against the current time only once data has arrived, which never happens while prerendering.
+      groupNotifications(list.data.items).flatMap((group) =>
         group.items.map((note) => {
           const href = notificationHref(note);
           return {
