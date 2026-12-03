@@ -14,7 +14,10 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "contract:sync": "node scripts/contract-sync.mjs",
-    "contract:check": "node scripts/contract-sync.mjs --check"
+    "contract:check": "node scripts/contract-sync.mjs --check",
+    "e2e": "node scripts/e2e.mjs",
+    "e2e:up": "node scripts/e2e.mjs up",
+    "e2e:test": "playwright test"
   },
   "dependencies": {
     "@hookform/resolvers": "^7.0.10",
@@ -26,6 +29,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@tailwindcss/turbopack": "4.3.3",
     "@types/node": "^24.19.4",
     "@types/react": "^19",

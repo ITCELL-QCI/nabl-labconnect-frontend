@@ -2,7 +2,7 @@
 
 The Next.js frontend of Lab Connect, a marketplace for booking NABL-accredited lab tests. This repo is one of two: the API lives in `../lab-connect-api`. The plan, locked decisions and the design reference (`Lab_Connect_Prototype.html`) are in the parent folder.
 
-Current state: phases F0 to F8. On top of the foundation (design tokens, component library, app shell, contract sync) the app has the typed API client, real sessions, login, buyer sign-up, set-password, the lab application with its admin review, the lab profile, bank account verification by the admin, lab search, the lab page, the booking form, the bookings lists, the booking page for all three roles, the lab's decisions (accept, counter, reject), and the rest of the booking journey: payment through the mock checkout, invoices, printable sample slips, dispatch, cancelling after payment, sample intake with deviation consent, report upload, release and amendment, share links, the buyer's Reports page, the shared-report page and the public verify page. On top of that: the lab's Payouts page (balances, Disburse, payout history, ledger), disputes and ratings on the booking page, the notifications bell, and the admin screens (overview, all bookings, labs with suspend and restore, disputes, refunds, ledger, settings, audit log) with the admin's controls on the booking page.
+Current state: phases F0 to F9. On top of the foundation (design tokens, component library, app shell, contract sync) the app has the typed API client, real sessions, login, buyer sign-up, set-password, the lab application with its admin review, the lab profile, bank account verification by the admin, lab search, the lab page, the booking form, the bookings lists, the booking page for all three roles, the lab's decisions (accept, counter, reject), and the rest of the booking journey: payment through the mock checkout, invoices, printable sample slips, dispatch, cancelling after payment, sample intake with deviation consent, report upload, release and amendment, share links, the buyer's Reports page, the shared-report page and the public verify page. On top of that: the lab's Payouts page (balances, Disburse, payout history, ledger), disputes and ratings on the booking page, the notifications bell, and the admin screens (overview, all bookings, labs with suspend and restore and a Create lab form, disputes, refunds, ledger, settings, audit log) with the admin's controls on the booking page. The `pnpm e2e` Playwright run covers the whole journey from a lab's application to its payout.
 
 ## Setup
 
@@ -30,6 +30,8 @@ The web app runs on port **3100** (`dev` and `start`). The API is expected at `h
 | `pnpm test` | Vitest, single run (`pnpm test:watch` to watch) |
 | `pnpm contract:sync` | Copy the API contract into `src/contract/` |
 | `pnpm contract:check` | Fail if `src/contract/` differs from the API repo |
+| `pnpm e2e` | End-to-end run: prepare the e2e environment, build, start the servers, run Playwright, stop (see below) |
+| `pnpm e2e:up` / `pnpm e2e:test` | Start the e2e servers and keep them up / run the specs against them |
 
 ## Stack
 
@@ -41,6 +43,8 @@ Next.js 16 differs from earlier versions in ways that matter here; `AGENTS.md` p
 
 ```text
 scripts/contract-sync.mjs      contract sync and check
+scripts/e2e.mjs                end-to-end run: e2e database, API, worker and web, then Playwright
+e2e/                           Playwright specs (*.e2e.ts), flows.ts (steps of the journey), support.ts, config.mjs
 src/
 ├── proxy.ts                   role-based redirects (Next.js "proxy", formerly middleware)
 ├── contract/                  GENERATED copy of the API contract. Never edit. Import from "@/contract".
@@ -192,6 +196,27 @@ Money inputs hold rupees as text and are converted with `rupeesToPaise`; an empt
 - **Disputes.** The buyer raises one (reason and note) while `raise_dispute` is allowed; the admin closes it with a note from the booking page or `/admin/disputes`. A dispute never moves money. The dispute panel shows its status and the admin's note to all three roles.
 - **Notifications.** The bell polls `GET /notifications` every minute (and when the tab regains focus), groups by day, links to the booking (following a link marks it read) and offers "Mark all as read".
 - **Admin.** The overview links each stage tile to `/admin/bookings?status=...`; that list keeps `q`, `status` and `page` in the address. Settings shows rates as percentages (`lib/percent.ts` converts to basis points without floating point) and uploads a new application template before saving. Suspending a lab explains what happens to its open bookings before it is done.
+
+## End-to-end tests
+
+Playwright specs in `e2e/` drive the real app in the installed Google Chrome (`channel: 'chrome'`), each person (lab, buyer, admin) in their own browser context:
+
+- `full-flow.e2e.ts`: a lab applies on `/join` with its PDF, the admin approves, the lab sets its password from the Mailpit email, adds a priced test, its request form, slots and a bank account, the admin verifies the account; a buyer signs up, searches, books with a filled request form; the lab counters, the buyer accepts and pays on the mock checkout after one failed attempt, opens the slips and records a courier dispatch; the lab checks the sample in by slip reference, uploads the report with its ULR and releases it; the buyer downloads it, verifies it on `/verify` by ULR and by file, and rates the lab; the lab's balance moves from pending to available, the lab disburses, and the admin sees the payout in the ledger.
+- `intake-reject.e2e.ts`: the lab rejects a sample at intake; the buyer sees the refund; the admin processes it.
+- `request-expiry.e2e.ts`: a request expires through the sweep (the reply deadline is moved into the past in the e2e database, then the API's one-shot sweep, `dist-e2e/jobs-once.js`, runs).
+- `dispute.e2e.ts`: a dispute is raised and closed; the lab's balance does not change.
+
+The shorter specs create their lab through the admin's Create lab screen. Every run uses new names, emails, GSTINs, batches and ULRs, so the suite runs again and again on the same database.
+
+`pnpm e2e` (`scripts/e2e.mjs`) never touches the dev setup. With the docker services of the API repo running, it:
+
+1. creates the database `labconnect_e2e` if needed, applies the migrations and runs the seed (the admin `priya@labconnect.in` / `demo123` comes from it);
+2. creates the bucket `labconnect-e2e` and uses Redis database 5;
+3. builds the API into `../lab-connect-api/dist-e2e` and the web app into `.next-e2e` (`NEXT_DIST_DIR`), with `NEXT_PUBLIC_API_URL=http://localhost:3141/v1`;
+4. starts the API on 3141, the worker, and `next start` on 3140 (logs in `.tmp/e2e/logs/`);
+5. runs `playwright test` (extra arguments are passed on: `pnpm e2e -- dispute`), then stops the three servers.
+
+`E2E_SKIP_BUILD=1` reuses the last builds. Ports, database, Redis database, bucket and the Mailpit address can be changed with the variables in `e2e/config.mjs`. Traces, screenshots and the HTML report go to `.tmp/e2e/` (`pnpm exec playwright show-trace .tmp/e2e/results/<test>/trace.zip`); on a failure each person's page is saved there too.
 
 ## Conventions
 
