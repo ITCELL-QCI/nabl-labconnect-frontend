@@ -153,6 +153,7 @@ export interface RefundResult {
  * | `lab_cancel`      | full                                |
  * | `intake_rejected` | total − intake handling fee         |
  * | `admin_cancel`    | full                                |
+ * | `unapplied_payment` | full (a payment the booking could not take) |
  */
 export function computeRefund(
   trigger: RefundTrigger,
@@ -178,6 +179,7 @@ export function refundFeeRateBps(trigger: RefundTrigger, rates: RefundRates): nu
       return rates.intakeHandlingFeeRateBps;
     case 'lab_cancel':
     case 'admin_cancel':
+    case 'unapplied_payment':
       return 0;
   }
 }

@@ -152,11 +152,14 @@ export const REFUND_STATUSES = ['pending', 'processed'] as const;
 export type RefundStatus = (typeof REFUND_STATUSES)[number];
 
 /**
- * Added by the contract. The four rows of the refund table in PLAN A5. Stored in
- * `refunds.reason`. `intake_rejected` covers both "rejected at intake" and
- * "deviation declined".
+ * Added by the contract. The four rows of the refund table in PLAN A5, plus
+ * `unapplied_payment`. Stored in `refunds.reason`. `intake_rejected` covers both
+ * "rejected at intake" and "deviation declined". `unapplied_payment` is a
+ * captured payment the booking could not take (a second payment for a booking
+ * that is already paid, or a payment that arrived after the booking was
+ * cancelled or expired): it is always returned in full.
  */
-export const REFUND_TRIGGERS = ['buyer_cancel', 'lab_cancel', 'intake_rejected', 'admin_cancel'] as const;
+export const REFUND_TRIGGERS = ['buyer_cancel', 'lab_cancel', 'intake_rejected', 'admin_cancel', 'unapplied_payment'] as const;
 export type RefundTrigger = (typeof REFUND_TRIGGERS)[number];
 
 export const INVOICE_TYPES = ['proforma', 'lab_tax', 'platform_fee'] as const;

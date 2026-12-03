@@ -100,7 +100,12 @@ export const createPaymentBodySchema = z.object({
 });
 export type CreatePaymentBody = z.infer<typeof createPaymentBodySchema>;
 
-/** `POST /bookings/:id/payments` response. Send the browser to `checkoutUrl`. */
+/**
+ * `POST /bookings/:id/payments` response. Send the browser to `checkoutUrl`
+ * (with the mock gateway: the web app's `/mock-checkout?order=<gatewayRef>`).
+ * A booking has at most one live (`created`) order: starting again while one
+ * is live returns that order.
+ */
 export const paymentOrderSchema = z.object({
   paymentId: idSchema,
   bookingId: idSchema,
@@ -168,3 +173,56 @@ export type ListInvoicesQuery = z.infer<typeof listInvoicesQuerySchema>;
  */
 export const invoiceListSchema = paginated(invoiceSchema);
 export type InvoiceList = z.infer<typeof invoiceListSchema>;
+
+/* ---------- mock gateway (only when PAYMENT_GATEWAY=mock) ---------- */
+
+/**
+ * The mock gateway's checkout page lives in the web app at
+ * `/mock-checkout?order=<orderId>`, where `orderId` is the `gatewayRef` of
+ * `POST /bookings/:id/payments`. These two public routes exist only while the
+ * API runs with `PAYMENT_GATEWAY=mock`; otherwise they answer `NOT_FOUND`.
+ */
+export const MOCK_GATEWAY_OUTCOMES = ['success', 'failure'] as const;
+export type MockGatewayOutcome = (typeof MOCK_GATEWAY_OUTCOMES)[number];
+
+export const mockGatewayOrderParamsSchema = z.object({
+  orderId: z.string().min(1).max(200),
+});
+export type MockGatewayOrderParams = z.infer<typeof mockGatewayOrderParamsSchema>;
+
+/**
+ * `GET /mock-gateway/orders/:orderId` response: what the checkout page shows.
+ * `status` is `created` until the order is completed one way or the other.
+ */
+export const mockGatewayOrderSchema = z.object({
+  orderId: z.string(),
+  bookingId: idSchema,
+  bookingCode: z.string(),
+  labName: z.string(),
+  amountPaise: paiseSchema,
+  status: paymentStatusSchema,
+  /** The method chosen when the payment was started. */
+  method: paymentMethodSchema.nullable(),
+});
+export type MockGatewayOrder = z.infer<typeof mockGatewayOrderSchema>;
+
+/**
+ * `POST /mock-gateway/orders/:orderId/complete`: the checkout page's "Pay" or
+ * "Simulate failed payment". The mock gateway delivers a correctly signed
+ * `payment.captured` or `payment.failed` webhook to `POST /webhooks/payment`,
+ * exactly as a real gateway would; the booking changes only through that
+ * webhook. An order that is no longer `created` is `INVALID_STATE_TRANSITION`.
+ */
+export const mockGatewayCompleteBodySchema = z.object({
+  outcome: z.enum(MOCK_GATEWAY_OUTCOMES),
+  method: paymentMethodSchema,
+});
+export type MockGatewayCompleteBody = z.infer<typeof mockGatewayCompleteBodySchema>;
+
+export const mockGatewayCompleteResponseSchema = z.object({
+  /** The payment's status after the webhook was handled: `captured` or `failed`. */
+  status: paymentStatusSchema,
+  /** Where to send the browser now: the booking page in the web app. */
+  returnUrl: z.url(),
+});
+export type MockGatewayCompleteResponse = z.infer<typeof mockGatewayCompleteResponseSchema>;
