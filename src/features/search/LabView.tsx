@@ -1,0 +1,205 @@
+'use client';
+
+import { useParams, useRouter, useSearchParams } from 'next/navigation';
+import { useState } from 'react';
+import { CertChip } from '@/components/lab';
+import { MAX_LINES_PER_BOOKING, type LabDetail } from '@/contract';
+import {
+  Banner,
+  Button,
+  ButtonLink,
+  Checkbox,
+  EmptyState,
+  ErrorState,
+  Icon,
+  KeyValue,
+  Loading,
+  PageHeader,
+  Panel,
+  PanelBody,
+  PanelFooter,
+  PanelHeader,
+  Row,
+  Table,
+  Td,
+  Th,
+  TwoColumn,
+} from '@/components/ui';
+import { isApiError } from '@/lib/api';
+import { errorMessage } from '@/lib/forms';
+import { formatDate, formatINR, plural, todayInKolkata } from '@/lib/format';
+import { useLabDetail } from './hooks';
+import { bookHref, labBanner, parseTestIds, selectedTests, summariseSelection } from './lab';
+import { SEARCH_PATH } from './url';
+
+const BACK = (
+  <ButtonLink href={SEARCH_PATH} variant="link">
+    <Icon name="back" size={16} /> Back to results
+  </ButtonLink>
+);
+
+function LabPage({ lab, initialIds }: { lab: LabDetail; initialIds: readonly string[] }) {
+  const router = useRouter();
+  const [chosenIds, setChosenIds] = useState<string[]>(() => selectedTests(lab.tests, initialIds).map((test) => test.id));
+  const chosen = selectedTests(lab.tests, chosenIds);
+  const summary = summariseSelection(chosen);
+  const banner = labBanner(lab, todayInKolkata());
+  const full = chosen.length >= MAX_LINES_PER_BOOKING;
+
+  const toggle = (id: string) =>
+    setChosenIds((ids) => (ids.includes(id) ? ids.filter((other) => other !== id) : [...ids, id]));
+
+  return (
+    <>
+      {BACK}
+      <PageHeader className="mt-3" title={lab.name} sub={`${lab.address}, ${lab.city} ${lab.pincode}`}>
+        <Row className="mt-[10px]">
+          <CertChip lab={lab} />
+          {lab.ratingAvg !== null && lab.ratingCount > 0 ? (
+            <>
+              <span className="font-semibold text-gold">★ {lab.ratingAvg.toFixed(1)}</span>
+              <span className="text-[13px] text-muted">{plural(lab.ratingCount, 'review')}</span>
+            </>
+          ) : null}
+          {lab.distanceKm === null ? null : (
+            <span className="text-[13px] text-muted">{lab.distanceKm.toLocaleString('en-IN')} km away</span>
+          )}
+        </Row>
+      </PageHeader>
+      {banner ? (
+        <Banner tone={banner.tone} title={banner.title}>
+          {banner.text}
+        </Banner>
+      ) : null}
+      <TwoColumn>
+        <Panel>
+          <PanelHeader>
+            <h2 className="flex-1">Accredited tests</h2>
+            {lab.bookable && lab.tests.length ? <span className="text-[13px] text-muted">Select the tests you need</span> : null}
+          </PanelHeader>
+          {lab.tests.length === 0 ? (
+            <EmptyState title="No tests listed">This lab has not published its tests yet.</EmptyState>
+          ) : (
+            <Table>
+              <thead>
+                <tr>
+                  <Th />
+                  <Th>Test</Th>
+                  <Th>Method</Th>
+                  <Th num>Price per sample</Th>
+                  <Th num>Turnaround</Th>
+                </tr>
+              </thead>
+              <tbody>
+                {lab.tests.map((test) => {
+                  const on = chosenIds.includes(test.id);
+                  return (
+                    <tr key={test.id}>
+                      <Td className="w-[1%]">
+                        <Checkbox
+                          aria-label={`Select ${test.parameter}`}
+                          checked={on}
+                          disabled={!lab.bookable || (full && !on)}
+                          onChange={() => toggle(test.id)}
+                        />
+                      </Td>
+                      <Td className="min-w-[200px]">
+                        <b className="font-medium">{test.parameter}</b>
+                        <div className="text-[13px] text-muted">
+                          {test.product} · {test.discipline}
+                          {test.minQty ? ` · sample: ${test.minQty}` : ''}
+                        </div>
+                        {test.sampleConditions ? <div className="text-[13px] text-muted">{test.sampleConditions}</div> : null}
+                      </Td>
+                      <Td className="min-w-[120px] text-[13px]">
+                        {test.method}
+                        {test.range ? <div className="text-muted">{test.range}</div> : null}
+                      </Td>
+                      <Td num className="whitespace-nowrap">
+                        {test.pricePaise === null ? <span className="text-muted">Price on request</span> : formatINR(test.pricePaise)}
+                      </Td>
+                      <Td num className="whitespace-nowrap">
+                        {plural(test.tatDays, 'day')}
+                      </Td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </Table>
+          )}
+          {lab.bookable ? (
+            <PanelFooter>
+              <span aria-live="polite">
+                {summary.count ? (
+                  <>
+                    {plural(summary.count, 'test')} · <b>{formatINR(summary.perSamplePaise)}</b> per sample before tax
+                    {summary.unpricedCount ? (
+                      <span className="text-[13px] text-muted">
+                        {' '}
+                        + {summary.unpricedCount} on request (the lab sets the price in its reply)
+                      </span>
+                    ) : null}
+                  </>
+                ) : (
+                  <span className="text-muted">No tests selected</span>
+                )}
+              </span>
+              <Button variant="primary" disabled={!summary.count} onClick={() => router.push(bookHref(lab.id, chosenIds))}>
+                Continue to booking
+              </Button>
+            </PanelFooter>
+          ) : null}
+        </Panel>
+        <Panel>
+          <PanelHeader>
+            <h2>About this lab</h2>
+          </PanelHeader>
+          <PanelBody>
+            <KeyValue
+              className="my-0"
+              items={[
+                { label: 'NABL certificate', value: `${lab.nablCertNo}, valid till ${formatDate(lab.validTo)}` },
+                { label: 'Disciplines', value: lab.disciplines.length ? lab.disciplines.join(', ') : '—' },
+                { label: 'Receiving hours', value: lab.receivingHours || '—' },
+                { label: 'Sample delivery', value: 'You send the sample: drop it in person or use your own courier.' },
+                {
+                  label: 'Request form',
+                  value: lab.requestForm
+                    ? 'This lab has its own test request form. You download, fill and upload it while booking.'
+                    : 'No separate form needed.',
+                },
+              ]}
+            />
+          </PanelBody>
+        </Panel>
+      </TwoColumn>
+    </>
+  );
+}
+
+/** The lab page: header, status banner, the tests with selection, and "About this lab". */
+export function LabView() {
+  const { id } = useParams<{ id: string }>();
+  const initialIds = parseTestIds(useSearchParams().get('tests'));
+  const lab = useLabDetail(id);
+
+  if (lab.isPending) return <Loading />;
+  if (lab.isError) {
+    const missing = isApiError(lab.error) && (lab.error.status === 404 || lab.error.code === 'VALIDATION_FAILED');
+    return (
+      <>
+        {BACK}
+        <Panel className="mt-3">
+          {missing ? (
+            <EmptyState title="Lab not found">This lab is not listed on Lab Connect.</EmptyState>
+          ) : (
+            <ErrorState title="Could not load this lab" onRetry={() => lab.refetch()}>
+              {errorMessage(lab.error)}
+            </ErrorState>
+          )}
+        </Panel>
+      </>
+    );
+  }
+  return <LabPage key={lab.data.id} lab={lab.data} initialIds={initialIds} />;
+}

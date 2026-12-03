@@ -1,15 +1,15 @@
 import type { Metadata } from 'next';
-import { PlaceholderPage } from '@/components/shell';
+import { Suspense } from 'react';
+import { Loading } from '@/components/ui';
+import { LabView } from '@/features/search/LabView';
 
-export const metadata: Metadata = { title: 'Lab page' };
+export const metadata: Metadata = { title: 'Lab' };
 
 export default function Page() {
   return (
-    <PlaceholderPage
-      title="Lab page"
-      phase="F3"
-    >
-      The lab’s accredited tests with prices and turnaround, and the start of a booking.
-    </PlaceholderPage>
+    // The id in the address is only known at request time.
+    <Suspense fallback={<Loading />}>
+      <LabView />
+    </Suspense>
   );
 }
