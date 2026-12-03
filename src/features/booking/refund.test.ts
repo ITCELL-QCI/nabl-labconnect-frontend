@@ -35,6 +35,12 @@ describe('cancel refund preview', () => {
     }
   });
 
+  it('uses the rates stored on the booking over the live ones', () => {
+    const stored = { ...paid, price: { totalPaise: 100000, cancellationFeeRateBps: 2000, intakeHandlingFeeRateBps: 300 } };
+    expect(cancelRefundPreview(stored, 'buyer', rates)).toMatchObject({ feeWithheldPaise: 20000, feeRateBps: 2000 });
+    expect(intakeRejectionPreview(stored, rates)).toMatchObject({ feeWithheldPaise: 3000, feeRateBps: 300 });
+  });
+
   it('is null when nothing was paid or the role may not cancel', () => {
     expect(cancelRefundPreview({ ...paid, status: 'ACCEPTED', payment: null }, 'buyer', rates)).toBeNull();
     expect(cancelRefundPreview({ ...paid, status: 'SHIPPED' }, 'buyer', rates)).toBeNull();

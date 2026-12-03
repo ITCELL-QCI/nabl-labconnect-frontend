@@ -1,7 +1,8 @@
 /**
  * What a cancellation or a declined deviation will pay back, shown before the person confirms.
- * The amounts come from the contract's `computeRefund` (PLAN A5), so the preview equals the
- * refund the API creates as long as the rates are the same.
+ * The amounts come from the contract's `computeRefund` (PLAN A5) with the rates stored on the
+ * booking (the live rates only stand in when an older answer lacks them), so the preview equals
+ * the refund the API creates.
  */
 import {
   DEFAULT_SETTINGS,
@@ -39,9 +40,16 @@ export interface RefundPreview {
   feeRateBps: number;
 }
 
+interface StoredPrice {
+  totalPaise: number;
+  /** The booking's own fee rates, copied when it was requested. Older answers leave them out. */
+  cancellationFeeRateBps?: number;
+  intakeHandlingFeeRateBps?: number;
+}
+
 interface Payable {
   status: BookingStatus;
-  price: { totalPaise: number };
+  price: StoredPrice;
   /** The captured payment; nothing is refunded without one. */
   payment: unknown;
 }
@@ -57,6 +65,14 @@ function preview(trigger: RefundTrigger, totalPaise: number, rates: RefundRates)
   };
 }
 
+/** The booking's own refund rates where it has them; the live rates otherwise. */
+export function bookingRefundRates(price: StoredPrice, live: RefundRates): RefundRates {
+  return {
+    cancellationFeeRateBps: price.cancellationFeeRateBps ?? live.cancellationFeeRateBps,
+    intakeHandlingFeeRateBps: price.intakeHandlingFeeRateBps ?? live.intakeHandlingFeeRateBps,
+  };
+}
+
 /**
  * The refund `role` causes by cancelling now: the transition table names the rule
  * (buyer from `PAID` keeps the cancellation fee; the lab always refunds in full). Null when the
@@ -65,12 +81,12 @@ function preview(trigger: RefundTrigger, totalPaise: number, rates: RefundRates)
 export function cancelRefundPreview(booking: Payable, role: Role, rates: RefundRates): RefundPreview | null {
   if (!booking.payment) return null;
   const trigger = refundTriggerFor(booking.status, 'cancel', role);
-  return trigger ? preview(trigger, booking.price.totalPaise, rates) : null;
+  return trigger ? preview(trigger, booking.price.totalPaise, bookingRefundRates(booking.price, rates)) : null;
 }
 
 /** The refund when the buyer declines a deviation, or the lab rejects the sample: total less the intake handling fee. */
 export function intakeRejectionPreview(booking: Pick<Payable, 'price'>, rates: RefundRates): RefundPreview {
-  return preview('intake_rejected', booking.price.totalPaise, rates);
+  return preview('intake_rejected', booking.price.totalPaise, bookingRefundRates(booking.price, rates));
 }
 
 const FEE_NAME: Record<RefundTrigger, string> = {

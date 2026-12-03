@@ -110,7 +110,7 @@ function SuspendLabModal({ lab, onClose }: { lab: AdminLab; onClose: () => void 
       { id: lab.id, action: 'suspend', reason },
       {
         onSuccess: () => {
-          toast(`${lab.name} suspended.${open ? ` ${plural(open, 'open booking')} flagged.` : ''}`);
+          toast(`${lab.name} suspended.${open ? ` ${plural(open, 'open booking')} updated.` : ''}`);
           onClose();
         },
         onError: (error) => setFormError(applyApiError(error, setError, ['reason'])),
@@ -138,13 +138,21 @@ function SuspendLabModal({ lab, onClose }: { lab: AdminLab; onClose: () => void 
       <Banner tone="warn" title="What happens:">
         <ul className="mt-1 list-disc pl-5">
           <li>The lab’s accreditation shows as suspended and buyers can no longer book it.</li>
-          <li>
-            {open
-              ? `Its ${plural(open, 'open booking')} ${open === 1 ? 'gets' : 'get'} the “Lab accreditation changed” flag and ${open === 1 ? 'appears' : 'appear'} among your exceptions. Decide each one: let it continue without the NABL mark, or cancel it with a full refund.`
-              : 'It has no open bookings, so nothing else changes.'}
-          </li>
-          <li>Payments already made stay held; nothing is refunded automatically.</li>
-          <li>Restoring the lab later makes it bookable again but does not clear the flags.</li>
+          {open ? (
+            <>
+              <li>Its {plural(open, 'open booking')} change at once:</li>
+              <li>Requests still waiting on the lab or on a buyer’s answer are rejected; buyers are told to choose another lab.</li>
+              <li>Accepted bookings that are not paid yet are cancelled. Nothing is refunded because nothing was paid.</li>
+              <li>
+                Paid bookings without a released report get the “Lab accreditation changed” flag and appear among your
+                exceptions. The buyer may continue without the NABL mark or ask you to cancel with a full refund.
+              </li>
+              <li>Released reports, disputes and closed bookings are not touched.</li>
+            </>
+          ) : (
+            <li>It has no open bookings, so nothing else changes.</li>
+          )}
+          <li>Restoring the lab later makes it bookable again; it does not clear flags or bring back rejected requests.</li>
         </ul>
       </Banner>
       <Field label="Reason" hint="Recorded in the audit log." error={errors.reason?.message}>
@@ -190,7 +198,8 @@ function RestoreLabModal({ lab, onClose }: { lab: AdminLab; onClose: () => void 
     >
       <p className="text-[14px]">
         The accreditation becomes active again and buyers can book the lab, unless something else blocks it (an expired
-        certificate, no priced test, or the lab has paused bookings). Flags on its bookings stay until you clear them.
+        certificate, no priced test, or the lab has paused bookings). Flags on its bookings stay until you clear them, and
+        requests rejected by the suspension stay rejected.
       </p>
       <FormError>{change.isError ? errorMessage(change.error) : null}</FormError>
     </Modal>
