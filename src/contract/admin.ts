@@ -166,12 +166,24 @@ export const createAdminLabBodySchema = labBasicsSchema;
 export type CreateAdminLabBody = z.infer<typeof createAdminLabBodySchema>;
 
 /**
- * `POST /admin/labs/:id/suspend`: sets the accreditation status to `suspended`.
- * The lab stops being bookable and each of its open bookings (not an exit, not
- * `CLOSED`) gets the `accreditation` flag, so it shows among the admin's
- * exceptions to be decided one by one. Already suspended is
- * `LAB_ALREADY_SUSPENDED`. `POST /admin/labs/:id/restore` sets the status back
- * to `active`; it does not clear flags.
+ * `POST /admin/labs/:id/suspend`: sets the accreditation status to `suspended`
+ * and applies the spec's edge case E1 to the lab's open bookings, in the same
+ * transaction:
+ *
+ * - `REQUESTED` and `COUNTERED`: rejected (reason `other`, with the suspension
+ *   in the note); the buyer is told to choose another lab;
+ * - `ACCEPTED` (not paid): cancelled by the system, nothing to refund;
+ * - paid and not yet released (`PAID`, `SHIPPED`, `AWAITING_DROP`,
+ *   `DEVIATION_PENDING`, `IN_TESTING`): the `accreditation` flag, and the buyer
+ *   is told it may continue without the NABL mark or ask for a full refund
+ *   (the admin then cancels with `POST /admin/bookings/:id/cancel`);
+ * - `RELEASED`, `DISPUTED`, `CLOSED` and exits: unchanged.
+ *
+ * The lab stops being bookable. Already suspended is `LAB_ALREADY_SUSPENDED`.
+ * `POST /admin/labs/:id/restore` sets a suspended lab back to `active`
+ * (an active lab is answered unchanged, a withdrawn one is
+ * `INVALID_STATE_TRANSITION`); it does not clear flags and does not bring
+ * back the requests the suspension rejected.
  */
 export const suspendLabBodySchema = z.object({
   reason: longTextSchema,

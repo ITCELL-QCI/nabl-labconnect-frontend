@@ -49,6 +49,13 @@ export const priceBreakdownSchema = z.object({
   platformFeeGstPaise: paiseSchema,
   /** What the buyer pays. */
   totalPaise: paiseSchema,
+  /**
+   * The booking's own cancellation and intake handling fee rates, copied at
+   * request time, so a refund can be previewed with `computeRefund`. Sent to
+   * every role; absent only from an older API.
+   */
+  cancellationFeeRateBps: bpsSchema.optional(),
+  intakeHandlingFeeRateBps: bpsSchema.optional(),
   /** Lab and admin only. */
   commissionRateBps: bpsSchema.optional(),
   /** Lab and admin only. */

@@ -131,14 +131,17 @@ export const BOOKING_TRANSITIONS: readonly BookingTransition[] = [
   { from: 'REQUESTED', action: 'reject', actor: 'lab', to: 'REJECTED', deadline: 'lab_respond_by' },
   { from: 'REQUESTED', action: 'withdraw', actor: 'buyer', to: 'WITHDRAWN' },
   { from: 'REQUESTED', action: 'expire', actor: 'system', to: 'EXPIRED', timer: 'lab_respond_by' },
+  { from: 'REQUESTED', action: 'reject', actor: 'system', to: 'REJECTED' },
 
   { from: 'COUNTERED', action: 'accept_counter', actor: 'buyer', to: 'ACCEPTED', deadline: 'counter_respond_by' },
   { from: 'COUNTERED', action: 'decline_counter', actor: 'buyer', to: 'WITHDRAWN', deadline: 'counter_respond_by' },
   { from: 'COUNTERED', action: 'expire', actor: 'system', to: 'EXPIRED', timer: 'counter_respond_by' },
+  { from: 'COUNTERED', action: 'reject', actor: 'system', to: 'REJECTED' },
 
   { from: 'ACCEPTED', action: 'capture_payment', actor: 'system', to: 'PAID' },
   { from: 'ACCEPTED', action: 'cancel', actor: 'buyer', to: 'CANCELLED' },
   { from: 'ACCEPTED', action: 'expire_payment', actor: 'system', to: 'CANCELLED', timer: 'pay_by' },
+  { from: 'ACCEPTED', action: 'cancel', actor: 'system', to: 'CANCELLED' },
 
   { from: 'PAID', action: 'record_dispatch', actor: 'buyer', to: 'SHIPPED', dispatchMode: 'courier' },
   { from: 'PAID', action: 'record_dispatch', actor: 'buyer', to: 'AWAITING_DROP', dispatchMode: 'in_person' },
