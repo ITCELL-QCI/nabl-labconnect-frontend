@@ -1,6 +1,7 @@
 'use client';
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import type { CreateAdminLabBody } from '@/contract';
 import { callApi } from '@/lib/api';
 
 const keys = {
@@ -64,6 +65,21 @@ export function useLabAccreditation() {
         queryClient.invalidateQueries({ queryKey: keys.lists }),
         queryClient.invalidateQueries({ queryKey: ['admin', 'overview'] }),
         queryClient.invalidateQueries({ queryKey: ['bookings', 'list'] }),
+      ]);
+    },
+  });
+}
+
+/** Create a lab directly: the API creates the organisation, the lab and its user, and emails the set-password link. */
+export function useCreateLab() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: CreateAdminLabBody) => callApi('adminLabCreate', { body }),
+    onSuccess: (lab) => {
+      queryClient.setQueryData(keys.one(lab.id), lab);
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: keys.lists }),
+        queryClient.invalidateQueries({ queryKey: ['admin', 'overview'] }),
       ]);
     },
   });
