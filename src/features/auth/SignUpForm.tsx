@@ -7,7 +7,7 @@ import { PASSWORD_MIN_LENGTH } from '@/contract';
 import { Button, Field, FieldGrid, FormError, Input, Panel, PanelBody, PanelFooter, PanelHeader, Textarea } from '@/components/ui';
 import { isApiError } from '@/lib/api';
 import { applyApiError } from '@/lib/forms';
-import { SIGNUP_DEFAULTS, SIGNUP_FIELDS, signupResolver } from './forms';
+import { blockWhitespace, SIGNUP_DEFAULTS, SIGNUP_FIELDS, signupResolver } from './forms';
 import { useSignup } from './hooks';
 
 /** Buyer sign-up: the organisation, its one user and the first site samples are sent from. */
@@ -77,7 +77,7 @@ export function SignUpForm() {
               hint={`At least ${PASSWORD_MIN_LENGTH} characters.`}
               error={errors.password?.message}
             >
-              <Input type="password" autoComplete="new-password" {...register('password')} />
+              <Input type="password" autoComplete="new-password" onInput={blockWhitespace} {...register('password')} />
             </Field>
           </FieldGrid>
         </PanelBody>

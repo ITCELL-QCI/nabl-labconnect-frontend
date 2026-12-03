@@ -1,5 +1,18 @@
-import { loginBodySchema, setPasswordBodySchema, signupBodySchema } from '@/contract';
+import { loginBodySchema, setPasswordBodySchema, signupBodySchema, stripWhitespace } from '@/contract';
+import type { FormEvent } from 'react';
 import { contractResolver, numberOrUndefined } from '@/lib/forms';
+
+/* ---------- passwords never contain whitespace (the contract schemas strip it too) ---------- */
+
+/**
+ * `onInput` for password inputs: drops whitespace as it is typed or pasted, before React Hook Form
+ * reads the value (React runs `onInput` before `onChange`).
+ */
+export function blockWhitespace(event: FormEvent<HTMLInputElement>) {
+  const input = event.currentTarget;
+  const clean = stripWhitespace(input.value);
+  if (clean !== input.value) input.value = clean;
+}
 
 /* ---------- sign in ---------- */
 
@@ -96,7 +109,7 @@ export function setPasswordResolver(token: string) {
   }));
   const resolver: typeof base = async (values, context, options) => {
     const result = await base(values, context, options);
-    if (!('password' in result.errors) && values.confirm !== values.password) {
+    if (!('password' in result.errors) && stripWhitespace(values.confirm) !== stripWhitespace(values.password)) {
       return { values: {}, errors: { confirm: { type: 'validate', message: 'The two passwords do not match' } } };
     }
     return result;

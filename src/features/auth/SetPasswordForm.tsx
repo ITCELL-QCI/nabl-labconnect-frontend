@@ -7,7 +7,7 @@ import { PASSWORD_MIN_LENGTH } from '@/contract';
 import { Banner, Button, ButtonLink, Field, FormError, Input, Panel, PanelBody } from '@/components/ui';
 import { applyApiError } from '@/lib/forms';
 import { LOGIN_PATH } from '@/lib/routes';
-import { setPasswordResolver } from './forms';
+import { blockWhitespace, setPasswordResolver } from './forms';
 import { useSetPassword } from './hooks';
 
 /** Where an invited lab user lands from the email link: choose a password, then sign in. */
@@ -61,10 +61,10 @@ export function SetPasswordForm() {
     <Panel className="max-w-[520px]">
       <form noValidate className="grid gap-3 px-[18px] py-4" onSubmit={submit}>
         <Field label="New password" hint={`At least ${PASSWORD_MIN_LENGTH} characters.`} error={errors.password?.message}>
-          <Input type="password" autoComplete="new-password" {...register('password')} />
+          <Input type="password" autoComplete="new-password" onInput={blockWhitespace} {...register('password')} />
         </Field>
         <Field label="Type it again" error={errors.confirm?.message}>
-          <Input type="password" autoComplete="new-password" {...register('confirm')} />
+          <Input type="password" autoComplete="new-password" onInput={blockWhitespace} {...register('confirm')} />
         </Field>
         <FormError className="mt-0">{formError}</FormError>
         <Button variant="primary" type="submit" disabled={setPassword.isPending}>
