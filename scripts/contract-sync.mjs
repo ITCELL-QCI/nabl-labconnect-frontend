@@ -2,7 +2,7 @@
 /**
  * Copies the API contract from the API repo into this repo.
  *
- *   pnpm contract:sync    copy ../lab-connect-backend/src/contract/**\/*.ts into src/contract/
+ *   pnpm contract:sync    copy ../nabl-labconnect-backend/src/contract/**\/*.ts into src/contract/
  *   pnpm contract:check   exit 1 when src/contract/ differs from the source
  *
  * The API repo location can be overridden with LAB_CONNECT_API_DIR.
@@ -12,14 +12,14 @@ import { dirname, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
-const apiDir = resolve(root, process.env.LAB_CONNECT_API_DIR ?? '../lab-connect-backend');
+const apiDir = resolve(root, process.env.LAB_CONNECT_API_DIR ?? '../nabl-labconnect-backend');
 const sourceDir = join(apiDir, 'src', 'contract');
 const targetDir = join(root, 'src', 'contract');
 const check = process.argv.includes('--check');
 
 const HEADER =
   '// GENERATED FILE. Do not edit.\n' +
-  '// Source: lab-connect-backend/src/contract. Change it there, then run `pnpm contract:sync`.\n\n';
+  '// Source: nabl-labconnect-backend/src/contract. Change it there, then run `pnpm contract:sync`.\n\n';
 
 /** Every .ts file under dir (not *.spec.ts), as sorted paths relative to dir. */
 function listTs(dir) {
@@ -53,7 +53,7 @@ if (!existsSync(sourceDir)) {
     console.log(`contract:check skipped: API repo not found at ${where}. The committed copy in src/contract is used as is.`);
     process.exit(0);
   }
-  console.error(`contract:sync failed: API contract not found at ${where}. Clone lab-connect-backend next to this repo or set LAB_CONNECT_API_DIR.`);
+  console.error(`contract:sync failed: API contract not found at ${where}. Clone nabl-labconnect-backend next to this repo or set LAB_CONNECT_API_DIR.`);
   process.exit(1);
 }
 

@@ -1,5 +1,5 @@
 // GENERATED FILE. Do not edit.
-// Source: lab-connect-backend/src/contract. Change it there, then run `pnpm contract:sync`.
+// Source: nabl-labconnect-backend/src/contract. Change it there, then run `pnpm contract:sync`.
 
 /**
  * In-app notifications of the logged-in user. Email, SMS and WhatsApp copies are

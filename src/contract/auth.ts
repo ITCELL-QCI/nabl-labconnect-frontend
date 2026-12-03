@@ -1,5 +1,5 @@
 // GENERATED FILE. Do not edit.
-// Source: lab-connect-backend/src/contract. Change it there, then run `pnpm contract:sync`.
+// Source: nabl-labconnect-backend/src/contract. Change it there, then run `pnpm contract:sync`.
 
 /**
  * Auth: buyer sign-up, login, logout, the current user, and setting a password
