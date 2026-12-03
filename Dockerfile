@@ -16,6 +16,8 @@ RUN pnpm install --frozen-lockfile
 COPY . .
 RUN test -n "$NEXT_PUBLIC_API_URL" || (echo "Set the NEXT_PUBLIC_API_URL build argument" && exit 1)
 RUN pnpm build
+# public/ holds no tracked files yet, and git does not keep empty folders.
+RUN mkdir -p public
 
 FROM node:24-bookworm-slim AS runtime
 ENV NODE_ENV=production NEXT_TELEMETRY_DISABLED=1 PORT=3100 HOSTNAME=0.0.0.0
