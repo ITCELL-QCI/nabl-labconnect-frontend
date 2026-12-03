@@ -29,6 +29,7 @@ import {
   type ChipTone,
 } from '@/components/ui';
 import { FileRow } from '@/features/files/FileRow';
+import { FeedbackPanel, RateLab } from '@/features/disputes/DisputeDialogs';
 import { InvoicesPanel } from '@/features/payment/InvoicesPanel';
 import {
   CONFIRM_POLL_MS,
@@ -55,16 +56,9 @@ import {
   REFUND_TRIGGER_LABEL,
   slotText,
 } from './labels';
-import { LATER_ACTION_HINT, LATER_BATCH_ACTIONS_ENABLED } from './later-actions';
-import { isJourneyAction, isLaterAction, nextAction, stageTimes, type LaterAction, type NextButton } from './next-action';
+import { isJourneyAction, nextAction, stageTimes, type NextButton } from './next-action';
 
 const BACK: Record<Role, string> = { buyer: '/bookings', lab: '/lab/bookings', admin: '/admin/bookings' };
-
-/**
- * Handlers of the later-batch actions (disputes, ratings, the admin's controls). Empty until their
- * forms are built; an action without a handler stays disabled (see `later-actions.ts`).
- */
-const LATER_ACTION_HANDLERS: Partial<Record<LaterAction, (booking: BookingDetail) => void>> = {};
 
 const COUNTER_STATUS: Record<NonNullable<BookingDetail['counter']>['status'], { label: string; tone: ChipTone }> = {
   pending: { label: 'Waiting for the buyer', tone: 'warn' },
@@ -305,6 +299,7 @@ function Detail({ booking, role, notice }: { booking: BookingDetail; role: Role;
         {spec.label}
       </>
     );
+    if (spec.action === 'rate') return <RateLab key="rate" booking={booking} />;
     if (isJourneyAction(spec.action)) {
       const handler = journey.handlers[spec.action];
       const busyLabel = journey.busy[spec.action];
@@ -318,21 +313,6 @@ function Detail({ booking, role, notice }: { booking: BookingDetail; role: Role;
         >
           {spec.icon ? <Icon name={spec.icon} size={16} /> : null}
           {busyLabel ?? spec.label}
-        </Button>
-      );
-    }
-    if (isLaterAction(spec.action)) {
-      const handler = LATER_ACTION_HANDLERS[spec.action];
-      const enabled = Boolean(handler) || LATER_BATCH_ACTIONS_ENABLED;
-      return (
-        <Button
-          key={spec.action}
-          variant={spec.variant}
-          disabled={!enabled || !handler}
-          title={enabled ? undefined : LATER_ACTION_HINT}
-          onClick={() => handler?.(booking)}
-        >
-          {content}
         </Button>
       );
     }
@@ -406,6 +386,7 @@ function Detail({ booking, role, notice }: { booking: BookingDetail; role: Role;
           <FilesPanel booking={booking} />
         </div>
         <div>
+          <FeedbackPanel booking={booking} role={role} />
           {booking.counter ? <CounterPanel booking={booking} role={role} now={now} /> : null}
           <PaymentPanel booking={booking} role={role} />
           {booking.payment || booking.deadlines.payBy ? <InvoicesPanel bookingId={booking.id} /> : null}

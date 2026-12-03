@@ -11,7 +11,7 @@ import {
   type BookingStatus,
   type Role,
 } from '@/contract';
-import { JOURNEY_ACTIONS, LATER_ACTIONS, WIRED_ACTIONS, nextAction, nextLine, stageTimes } from './next-action';
+import { JOURNEY_ACTIONS, WIRED_ACTIONS, nextAction, nextLine, stageTimes } from './next-action';
 
 const NOW = Date.parse('2026-12-01T10:00:00+05:30');
 const at = (hours: number) => new Date(NOW + hours * 3_600_000).toISOString();
@@ -136,7 +136,7 @@ describe('next action: buyer', () => {
     const next = nextAction(detail('REQUESTED', 'buyer'), 'buyer', NOW);
     expect(next).toMatchObject({ tone: 'calm', title: 'Waiting for Sigma Testing Laboratories' });
     expect(next.lines[0]).toBe('The lab replies within 3 h 30 min. If it doesn’t, the request expires and we suggest other labs.');
-    expect(next.buttons).toEqual([{ action: 'withdraw', label: 'Withdraw request', later: false }]);
+    expect(next.buttons).toEqual([{ action: 'withdraw', label: 'Withdraw request'}]);
   });
 
   it('says so once the reply deadline has passed, and offers nothing the API no longer allows', () => {
@@ -166,8 +166,8 @@ describe('next action: buyer', () => {
     expect(next.title).toBe('Pay ₹2,066.18 to confirm');
     expect(next.lines[0]).toContain('Pay by 3 Dec, 5:00 am (43 h 0 min left)');
     expect(next.buttons).toEqual([
-      { action: 'pay', label: 'Pay now', variant: 'primary', later: false },
-      { action: 'cancel', label: 'Cancel booking', later: false },
+      { action: 'pay', label: 'Pay now', variant: 'primary'},
+      { action: 'cancel', label: 'Cancel booking'},
     ]);
   });
 
@@ -177,7 +177,7 @@ describe('next action: buyer', () => {
     expect(next).toMatchObject({ tone: 'bad', title: 'Rejected by lab' });
     expect(next.lines).toEqual(['No capacity on the requested date: Full until January.', 'No payment was taken.']);
     expect(next.buttons).toEqual([
-      { action: 'alternatives', label: 'See other labs for these tests', variant: 'primary', later: false },
+      { action: 'alternatives', label: 'See other labs for these tests', variant: 'primary'},
     ]);
     expect(actions(detail('EXPIRED', 'buyer'), 'buyer')).toEqual(['alternatives']);
     expect(actions(detail('WITHDRAWN', 'buyer'), 'buyer')).toEqual([]);
@@ -220,10 +220,10 @@ describe('next action: lab', () => {
     expect(next.lines).toEqual([
       'Apex Auto Components Pvt Ltd wants 1 test on 2 samples of batch HT-2611-07, arriving 4 Dec 2026 (Morning, 10 am to 1 pm).',
     ]);
-    expect(next.buttons.map((b) => [b.action, b.label, b.variant, b.later])).toEqual([
-      ['accept', 'Accept', 'primary', false],
-      ['counter', 'Propose changes', undefined, false],
-      ['reject', 'Reject', 'danger', false],
+    expect(next.buttons.map((b) => [b.action, b.label, b.variant])).toEqual([
+      ['accept', 'Accept', 'primary'],
+      ['counter', 'Propose changes', undefined],
+      ['reject', 'Reject', 'danger'],
     ]);
   });
 
@@ -272,7 +272,7 @@ describe('next action: admin', () => {
   it('resolves disputes and uses controls elsewhere', () => {
     const dispute = { id: id(40), reason: 'result_looks_wrong', note: 'Our test shows 590 MPa.', status: 'open', raisedAt: at(-2), adminNote: null, closedAt: null } as const;
     const disputed = nextAction(detail('DISPUTED', 'admin', { dispute }), 'admin', NOW);
-    expect(disputed).toMatchObject({ tone: 'action', title: 'Dispute to resolve', lines: ['“Our test shows 590 MPa.”'] });
+    expect(disputed).toMatchObject({ tone: 'action', title: 'Dispute to resolve', lines: ['“Our test shows 590 MPa.” (Result looks wrong)'] });
     expect(disputed.buttons.map((b) => b.action)).toEqual(['close_dispute']);
 
     const paid = nextAction(detail('PAID', 'admin'), 'admin', NOW);
@@ -287,7 +287,7 @@ describe('next action: admin', () => {
 
 describe('next action: every role and status', () => {
   it('always has a title, and shows only buttons the API allows', () => {
-    const known = new Set<string>([...WIRED_ACTIONS, ...JOURNEY_ACTIONS, ...LATER_ACTIONS]);
+    const known = new Set<string>([...WIRED_ACTIONS, ...JOURNEY_ACTIONS]);
     for (const role of ROLES) {
       for (const status of BOOKING_STATUSES) {
         const none = nextAction(detail(status, role, { allowedActions: [] }), role, NOW);
@@ -295,20 +295,21 @@ describe('next action: every role and status', () => {
         expect(none.buttons.filter((b) => b.action !== 'alternatives'), `${role} ${status}`).toEqual([]);
         for (const button of nextAction(detail(status, role), role, NOW).buttons) {
           expect(known.has(button.action)).toBe(true);
-          expect(button.later).toBe((LATER_ACTIONS as readonly string[]).includes(button.action));
         }
       }
     }
   });
 
-  it('leaves only disputes, ratings and the admin controls for later', () => {
-    const wired = new Set<string>();
+  it('wires every action the box can show', () => {
+    const shown = new Set<string>();
     for (const role of ROLES) {
       for (const status of BOOKING_STATUSES) {
-        for (const button of nextAction(detail(status, role), role, NOW).buttons) if (!button.later) wired.add(button.action);
+        const busy = { flags: ['not_dispatched'] as const, refundPending: true };
+        const booking = detail(status, role, { flags: [...busy.flags], allowedActions: allowedActions(status, role, busy) });
+        for (const button of nextAction(booking, role, NOW).buttons) shown.add(button.action);
       }
     }
-    expect([...wired].sort()).toEqual([...WIRED_ACTIONS, ...JOURNEY_ACTIONS].sort());
+    expect([...shown].sort()).toEqual([...WIRED_ACTIONS, ...JOURNEY_ACTIONS].sort());
   });
 });
 

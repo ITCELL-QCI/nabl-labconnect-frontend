@@ -8,6 +8,7 @@ import type { BookingAction, BookingDetail, BookingListItem, Role } from '@/cont
 import { BOOKING_STATUS_META, isExitStatus, type NextActionTone } from '@/components/booking';
 import type { IconName } from '@/components/ui';
 import { formatDate, formatDateTime, formatINR, plural, timeLeft, type DateInput } from '@/lib/format';
+import { DISPUTE_REASON_LABEL } from '@/features/disputes/forms';
 import { CANCELLED_BY_LABEL, HAZARD_LABEL, REJECT_REASON_LABEL, slotText } from './labels';
 
 /** Actions run by the shared dialogs of `ActionDialogs.tsx` (request, decision, counter, cancel before payment). */
@@ -24,8 +25,9 @@ export const WIRED_ACTIONS = [
 export type WiredAction = (typeof WIRED_ACTIONS)[number];
 
 /**
- * The rest of the booking journey: payment, slips, dispatch, intake, deviation, reports and
- * cancelling after payment. Run by `useJourneyActions` (`JourneyActions.tsx`).
+ * The rest of the booking journey: payment, slips, dispatch, intake, deviation, reports, cancelling
+ * after payment, disputes, ratings and the admin's controls. Run by `useJourneyActions`
+ * (`JourneyActions.tsx`).
  */
 export const JOURNEY_ACTIONS = [
   'pay',
@@ -41,11 +43,6 @@ export const JOURNEY_ACTIONS = [
   'check_in',
   'upload_report',
   'amend_report',
-] as const;
-export type JourneyAction = (typeof JOURNEY_ACTIONS)[number];
-
-/** Actions whose forms belong to later batches (see `later-actions.ts`): disputes, ratings and the admin's controls. */
-export const LATER_ACTIONS = [
   'raise_dispute',
   'rate',
   'close_dispute',
@@ -53,13 +50,9 @@ export const LATER_ACTIONS = [
   'admin_cancel',
   'process_refund',
 ] as const;
-export type LaterAction = (typeof LATER_ACTIONS)[number];
+export type JourneyAction = (typeof JOURNEY_ACTIONS)[number];
 
-export type UiAction = WiredAction | JourneyAction | LaterAction;
-
-export function isLaterAction(action: UiAction): action is LaterAction {
-  return (LATER_ACTIONS as readonly string[]).includes(action);
-}
+export type UiAction = WiredAction | JourneyAction;
 
 export function isJourneyAction(action: UiAction): action is JourneyAction {
   return (JOURNEY_ACTIONS as readonly string[]).includes(action);
@@ -101,8 +94,6 @@ export interface NextButton {
   label: string;
   variant?: 'primary' | 'danger';
   icon?: IconName;
-  /** Its form belongs to a later batch. */
-  later: boolean;
   /** Shown but not usable, with the reason as a tooltip. */
   disabledReason?: string;
 }
@@ -115,7 +106,7 @@ export interface NextAction {
   buttons: NextButton[];
 }
 
-type ButtonSpec = Omit<NextButton, 'later'>;
+type ButtonSpec = NextButton;
 
 /** "3 h 20 min" for a deadline still ahead; null once it has passed. */
 function within(deadline: DateInput, now: number): string | null {
@@ -300,13 +291,16 @@ function buyerAction(booking: BookingDetail, now: number): Omit<NextAction, 'but
         tone: 'calm',
         title: 'Dispute under review',
         lines: [`${booking.dispute ? `“${booking.dispute.note}” ` : ''}Our team replies within 2 working days.`],
-        buttons: [{ action: 'download_report', label: 'Download report' }],
+        buttons: [
+          { action: 'download_report', label: 'Download report' },
+          { action: 'rate', label: 'Rate the lab', icon: 'star' },
+        ],
       };
     case 'CLOSED':
       return {
         tone: 'calm',
         title: 'Completed',
-        lines: [],
+        lines: booking.dispute?.adminNote ? [`Dispute closed by Lab Connect: “${booking.dispute.adminNote}”`] : [],
         buttons: [
           { action: 'download_report', label: 'Download report', variant: 'primary' },
           { action: 'rate', label: 'Rate the lab', icon: 'star' },
@@ -424,7 +418,7 @@ function adminAction(booking: BookingDetail): Omit<NextAction, 'buttons'> & { bu
     title: disputed ? 'Dispute to resolve' : 'Admin controls',
     lines: [
       disputed && booking.dispute
-        ? `“${booking.dispute.note}”`
+        ? `“${booking.dispute.note}” (${DISPUTE_REASON_LABEL[booking.dispute.reason]})`
         : booking.refund?.status === 'pending'
           ? `Refund of ${formatINR(booking.refund.amountPaise)} is pending.`
           : 'Overrides are logged with your name.',
@@ -448,12 +442,10 @@ export function nextAction(booking: BookingDetail, role: Role, now: number): Nex
         ? labAction(booking, now)
         : adminAction(booking);
   const allowed = new Set<BookingAction>(booking.allowedActions);
-  const buttons = raw.buttons
-    .filter((button) => {
-      const required = REQUIRED_ACTION[button.action];
-      return required === null || allowed.has(required);
-    })
-    .map((button) => ({ ...button, later: isLaterAction(button.action) }));
+  const buttons = raw.buttons.filter((button) => {
+    const required = REQUIRED_ACTION[button.action];
+    return required === null || allowed.has(required);
+  });
   return { ...raw, buttons };
 }
 

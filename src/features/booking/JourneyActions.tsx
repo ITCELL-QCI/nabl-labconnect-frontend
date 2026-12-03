@@ -4,7 +4,9 @@ import { useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import type { BookingDetail, Report, Role } from '@/contract';
 import { Banner, Button, Field, FormError, Modal, Textarea, useToast } from '@/components/ui';
+import { AdminCancelDialog, ClearFlagsDialog, ProcessRefundDialog } from '@/features/admin/BookingAdminDialogs';
 import { RecordDispatchDialog, SlipsDialog, UpdateDispatchDialog } from '@/features/dispatch/DispatchDialogs';
+import { CloseDisputeDialog, RaiseDisputeDialog } from '@/features/disputes/DisputeDialogs';
 import { CheckInDialog, checkInTarget } from '@/features/intake/CheckInDialog';
 import { newIdempotencyKey, useStartPayment } from '@/features/payment/hooks';
 import { currentReleased } from '@/features/reports/coverage';
@@ -152,7 +154,23 @@ function DeviationDialog({ booking, decline, onClose }: DialogProps & { decline:
 }
 
 type Dialog =
-  | { kind: 'slips' | 'dispatch' | 'update_dispatch' | 'cancel_paid' | 'consent' | 'decline' | 'check_in' | 'upload' | 'amend' }
+  | {
+      kind:
+        | 'slips'
+        | 'dispatch'
+        | 'update_dispatch'
+        | 'cancel_paid'
+        | 'consent'
+        | 'decline'
+        | 'check_in'
+        | 'upload'
+        | 'amend'
+        | 'raise_dispute'
+        | 'close_dispute'
+        | 'clear_flags'
+        | 'admin_cancel'
+        | 'process_refund';
+    }
   | { kind: 'share'; reportId: string };
 
 function scrollToReports() {
@@ -161,8 +179,9 @@ function scrollToReports() {
 
 /**
  * The booking page's actions for the rest of the journey: pay, slips, dispatch, cancel after
- * payment, intake, deviation, reports and share links. `handlers` go to the next-action box,
- * `openShare` and `openUpload` to the reports panel; render `dialogs` once.
+ * payment, intake, deviation, reports, share links, disputes and the admin's controls.
+ * `handlers` go to the next-action box, `openShare` and `openUpload` to the reports panel; render
+ * `dialogs` once. Rating has no dialog: the next-action box shows the stars in its place.
  */
 export function useJourneyActions(booking: BookingDetail, role: Role) {
   const { toast } = useToast();
@@ -189,6 +208,12 @@ export function useJourneyActions(booking: BookingDetail, role: Role) {
     amend_report: () => setDialog({ kind: 'amend' }),
     download_report: () => (released.length === 1 ? void openReport(released[0]!.id) : scrollToReports()),
     create_share_link: () => (released.length === 1 ? setDialog({ kind: 'share', reportId: released[0]!.id }) : scrollToReports()),
+    raise_dispute: () => setDialog({ kind: 'raise_dispute' }),
+    rate: () => undefined,
+    close_dispute: () => setDialog({ kind: 'close_dispute' }),
+    clear_flags: () => setDialog({ kind: 'clear_flags' }),
+    admin_cancel: () => setDialog({ kind: 'admin_cancel' }),
+    process_refund: () => setDialog({ kind: 'process_refund' }),
   };
 
   /** Actions in progress, so their buttons can say so. */
@@ -225,6 +250,31 @@ export function useJourneyActions(booking: BookingDetail, role: Role) {
         break;
       case 'amend':
         dialogs = <AmendReportDialog booking={booking} onClose={close} />;
+        break;
+      case 'raise_dispute':
+        dialogs = <RaiseDisputeDialog booking={booking} onClose={close} />;
+        break;
+      case 'close_dispute':
+        dialogs = booking.dispute ? (
+          <CloseDisputeDialog dispute={booking.dispute} bookingId={booking.id} bookingCode={booking.code} onClose={close} />
+        ) : null;
+        break;
+      case 'clear_flags':
+        dialogs = <ClearFlagsDialog booking={booking} onClose={close} />;
+        break;
+      case 'admin_cancel':
+        dialogs = <AdminCancelDialog booking={booking} onClose={close} />;
+        break;
+      case 'process_refund':
+        dialogs = booking.refund ? (
+          <ProcessRefundDialog
+            refund={booking.refund}
+            bookingId={booking.id}
+            bookingCode={booking.code}
+            buyerName={booking.buyer.orgName}
+            onClose={close}
+          />
+        ) : null;
         break;
       case 'share': {
         const report = booking.reports.find((r) => r.id === dialog.reportId);
