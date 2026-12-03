@@ -189,8 +189,7 @@ function PayoutHistory() {
             <thead>
               <tr>
                 <Th>Requested</Th>
-                <Th>Status</Th>
-                <Th>Bank reference</Th>
+                <Th>Status and bank reference</Th>
                 <Th num>Amount</Th>
               </tr>
             </thead>
@@ -200,8 +199,8 @@ function PayoutHistory() {
                   <Td className="whitespace-nowrap">{formatDateTime(payout.requestedAt)}</Td>
                   <Td>
                     <Chip tone={PAYOUT_STATUS[payout.status].tone}>{PAYOUT_STATUS[payout.status].label}</Chip>
+                    {payout.bankRef ? <div className="mt-1 text-[13px] break-all text-muted">{payout.bankRef}</div> : null}
                   </Td>
-                  <Td className="text-[13px] text-muted">{payout.bankRef ?? '—'}</Td>
                   <Td num className="font-medium whitespace-nowrap">
                     {formatINR(payout.amountPaise)}
                   </Td>
@@ -260,7 +259,6 @@ function LedgerList() {
                   <Th>Date</Th>
                   <Th>Booking</Th>
                   <Th>Entry</Th>
-                  <Th>Account</Th>
                   <Th num>Amount</Th>
                 </tr>
               </thead>
@@ -270,7 +268,7 @@ function LedgerList() {
                   return (
                     <tr key={entry.id}>
                       <Td className="whitespace-nowrap">{formatDate(entry.createdAt)}</Td>
-                      <Td>
+                      <Td className="whitespace-nowrap">
                         {entry.booking ? (
                           <Link href={`/bookings/${entry.booking.id}`} className="font-medium">
                             {entry.booking.code}
@@ -279,8 +277,10 @@ function LedgerList() {
                           <span className="text-muted">—</span>
                         )}
                       </Td>
-                      <Td>{LEDGER_TYPE_LABEL[entry.type]}</Td>
-                      <Td className="text-[13px] text-muted">{LAB_ACCOUNT_LABEL[entry.account]}</Td>
+                      <Td>
+                        {LEDGER_TYPE_LABEL[entry.type]}
+                        <div className="text-[13px] text-muted">{LAB_ACCOUNT_LABEL[entry.account]}</div>
+                      </Td>
                       <Td num className={cx('font-medium whitespace-nowrap', amount < 0 ? 'text-bad' : 'text-good')}>
                         {formatINR(amount, { signed: true })}
                       </Td>

@@ -123,7 +123,6 @@ export function LedgerView() {
                       <Th>Date</Th>
                       <Th>Booking</Th>
                       <Th>Entry</Th>
-                      <Th>Account</Th>
                       <Th num>Amount</Th>
                     </tr>
                   </thead>
@@ -133,7 +132,7 @@ export function LedgerView() {
                       return (
                         <tr key={entry.id}>
                           <Td className="whitespace-nowrap">{formatDate(entry.createdAt)}</Td>
-                          <Td>
+                          <Td className="whitespace-nowrap">
                             {entry.booking ? (
                               <Link href={`/bookings/${entry.booking.id}`} className="font-medium">
                                 {entry.booking.code}
@@ -144,9 +143,10 @@ export function LedgerView() {
                           </Td>
                           <Td className="min-w-[160px]">
                             {LEDGER_TYPE_LABEL[entry.type]}
-                            {entry.labName ? <div className="text-[13px] text-muted">{entry.labName}</div> : null}
+                            <div className="text-[13px] text-muted">
+                              {[ACCOUNT_LABEL[entry.account], entry.labName].filter(Boolean).join(' · ')}
+                            </div>
                           </Td>
-                          <Td className="text-[13px] whitespace-nowrap text-muted">{ACCOUNT_LABEL[entry.account]}</Td>
                           <Td num className={cx('font-medium whitespace-nowrap', amount < 0 ? 'text-bad' : 'text-good')}>
                             {formatINR(amount, { signed: true })}
                           </Td>
