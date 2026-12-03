@@ -1,4 +1,4 @@
-import { loginBodySchema, setPasswordBodySchema, signupBodySchema, stripWhitespace } from '@/contract';
+import { loginBodySchema, loginVerifyBodySchema, setPasswordBodySchema, signupBodySchema, stripWhitespace } from '@/contract';
 import type { FormEvent } from 'react';
 import { contractResolver, numberOrUndefined } from '@/lib/forms';
 
@@ -25,6 +25,20 @@ export const loginResolver = contractResolver(loginBodySchema, (values: LoginFor
   email: values.email.trim(),
   password: values.password,
 }));
+
+/* ---------- sign in, step two: the emailed code ---------- */
+
+export interface LoginCodeFormValues {
+  code: string;
+}
+
+/** The challenge comes from step one, not from an input. Spaces and dashes a person may type are dropped. */
+export function loginCodeResolver(challengeId: string) {
+  return contractResolver(loginVerifyBodySchema, (values: LoginCodeFormValues) => ({
+    challengeId,
+    code: values.code.replace(/[\s-]/g, ''),
+  }));
+}
 
 /* ---------- buyer sign-up ---------- */
 

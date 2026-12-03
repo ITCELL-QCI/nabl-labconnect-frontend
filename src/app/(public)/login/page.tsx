@@ -35,7 +35,7 @@ export default function LoginPage() {
       <section className="mx-auto flex w-full max-w-[620px] flex-col justify-center gap-[22px] p-[clamp(24px,5vw,56px)]">
         <div>
           <h2>Sign in</h2>
-          <p className="mt-1 text-[13px] text-muted">Use the email and password for your organisation or lab.</p>
+          <p className="mt-1 text-[13px] text-muted">Use the email and password for your organisation or lab. We then email you a code to finish signing in.</p>
         </div>
         <SignIn />
         <div>
