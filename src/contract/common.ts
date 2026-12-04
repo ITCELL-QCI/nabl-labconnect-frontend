@@ -246,6 +246,8 @@ export const ERROR_CODES = [
   'LINK_EXPIRED',
   // money
   'PAYMENT_ALREADY_CAPTURED',
+  /** The payment gateway could not be reached, refused the request, or answered in a way we could not trust; trying later may work. */
+  'PAYMENT_GATEWAY_UNAVAILABLE',
   'WEBHOOK_SIGNATURE_INVALID',
   'INSUFFICIENT_BALANCE',
   'BANK_ACCOUNT_NOT_VERIFIED',
@@ -293,6 +295,7 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   SAMPLES_NOT_COVERED: 409,
   LINK_EXPIRED: 410,
   PAYMENT_ALREADY_CAPTURED: 409,
+  PAYMENT_GATEWAY_UNAVAILABLE: 503,
   WEBHOOK_SIGNATURE_INVALID: 401,
   INSUFFICIENT_BALANCE: 409,
   BANK_ACCOUNT_NOT_VERIFIED: 409,
