@@ -46,7 +46,7 @@ function ReviewModal({
         onSuccess: () => {
           toast(
             approve
-              ? `${application.labName} approved. An invitation was sent to ${application.email}.`
+              ? `${application.labName} approved. An onboarding email was sent to ${application.email}.`
               : `Application from ${application.labName} rejected`,
           );
           onClose();
@@ -68,14 +68,14 @@ function ReviewModal({
             Cancel
           </Button>
           <Button type="submit" variant={approve ? 'primary' : 'danger'} disabled={review.isPending}>
-            {review.isPending ? 'Saving…' : approve ? 'Approve and invite' : 'Reject application'}
+            {review.isPending ? 'Saving…' : approve ? 'Approve and onboard' : 'Reject application'}
           </Button>
         </>
       }
     >
       <p className="mb-[14px] text-[14px] text-muted">
         {approve
-          ? `This creates the lab and emails ${application.email} a link to set a password. The lab becomes bookable once it has added a priced test.`
+          ? `This creates the lab and emails ${application.email} that it is onboarded, with a link to sign in. The lab becomes bookable once it has added a priced test.`
           : `The note is emailed to ${application.email}.`}
       </p>
       <Field

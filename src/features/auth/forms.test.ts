@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
-import { signupBodySchema } from '@/contract';
+import { signupDetailsSchema } from '@/contract';
 import { messageAt as message, resolve } from '@/lib/form-testing';
-import { SIGNUP_DEFAULTS, loginCodeResolver, loginResolver, setPasswordResolver, signupResolver, toSignupBody, type SignupFormValues } from './forms';
+import { SIGNUP_DEFAULTS, codeResolver, emailStepResolver, signupResolver, toSignupBody, type SignupFormValues } from './forms';
 
 const filled: SignupFormValues = {
   legalName: ' Apex Auto Components Pvt Ltd ',
@@ -9,7 +9,6 @@ const filled: SignupFormValues = {
   name: 'Ramesh Kulkarni',
   email: 'ramesh@apexauto.in',
   phone: '98765 43210',
-  password: 'long-enough',
   site: { label: 'Chakan plant', address: 'Gat 12, Chakan MIDC', city: 'Pune', pincode: '410501', lat: '', lng: '' },
 };
 
@@ -24,10 +23,9 @@ describe('sign-up form', () => {
       name: 'Ramesh Kulkarni',
       email: 'ramesh@apexauto.in',
       phone: '9876543210',
-      password: 'long-enough',
       site: { label: 'Chakan plant', address: 'Gat 12, Chakan MIDC', city: 'Pune', pincode: '410501' },
     });
-    expect(signupBodySchema.safeParse(values).success).toBe(true);
+    expect(signupDetailsSchema.safeParse(values).success).toBe(true);
   });
 
   it('sends coordinates as numbers when they are typed', async () => {
@@ -41,7 +39,6 @@ describe('sign-up form', () => {
       expect(message(errors, path), path).toBe('Required');
     }
     expect(message(errors, 'email')).toBe('Required');
-    expect(message(errors, 'password')).toBe('Use at least 8 characters');
     // Messages written in the contract are kept.
     expect(message(errors, 'gstin')).toBe('Expected a 15-character GSTIN');
     expect(message(errors, 'phone')).toBe('Expected 10 to 13 digits');
@@ -51,18 +48,16 @@ describe('sign-up form', () => {
     expect(message(errors, 'site.lng')).toBeUndefined();
   });
 
-  it('refuses a bad email, a short password and coordinates that are not numbers or out of range', async () => {
+  it('refuses a bad email and coordinates that are not numbers or out of range', async () => {
     const { errors } = await resolve(signupResolver, {
       ...filled,
       email: 'ramesh@',
-      password: 'short',
       site: { ...filled.site, lat: 'north', lng: '200' },
     });
     expect(message(errors, 'email')).toBe('Enter a valid email address');
-    expect(message(errors, 'password')).toBe('Use at least 8 characters');
     expect(message(errors, 'site.lat')).toBe('Enter a number');
     expect(message(errors, 'site.lng')).toBe('Must be 180 or less');
-    expect(Object.keys(errors).sort()).toEqual(['email', 'password', 'site']);
+    expect(Object.keys(errors).sort()).toEqual(['email', 'site']);
   });
 
   it('keeps form field names equal to body paths', () => {
@@ -73,72 +68,23 @@ describe('sign-up form', () => {
 });
 
 describe('sign-in form', () => {
-  it('needs an email and a password', async () => {
-    const { errors } = await resolve(loginResolver, { email: '', password: '' });
+  it('needs an email to send the code to', async () => {
+    const { errors } = await resolve(emailStepResolver, { email: '' });
     expect(message(errors, 'email')).toBe('Required');
-    expect(message(errors, 'password')).toBe('Required');
+    const { values } = await resolve(emailStepResolver, { email: ' priya@labconnect.in ' });
+    expect(values).toEqual({ email: 'priya@labconnect.in' });
   });
 
-  it('passes a filled form through', async () => {
-    const { values, errors } = await resolve(loginResolver, { email: ' priya@labconnect.in ', password: 'demo123' });
+  it('takes the typed code without spaces', async () => {
+    const { values, errors } = await resolve(codeResolver, { code: ' 012 345 ' });
     expect(errors).toEqual({});
-    expect(values).toEqual({ email: 'priya@labconnect.in', password: 'demo123' });
-  });
-});
-
-describe('sign-in code form', () => {
-  const challengeId = 'c'.repeat(43);
-
-  it('sends the challenge with the code, without the spaces or dashes a person may type', async () => {
-    const { values, errors } = await resolve(loginCodeResolver(challengeId), { code: ' 123 456 ' });
-    expect(errors).toEqual({});
-    expect(values).toEqual({ challengeId, code: '123456' });
-    expect((await resolve(loginCodeResolver(challengeId), { code: '123-456' })).values).toEqual({ challengeId, code: '123456' });
+    expect(values).toEqual({ code: '012345' });
   });
 
-  it('asks for exactly six digits', async () => {
+  it('refuses a code that is not six digits', async () => {
     for (const code of ['', '12345', '1234567', '12a456']) {
-      const { errors } = await resolve(loginCodeResolver(challengeId), { code });
-      expect(message(errors, 'code')).toBeTruthy();
+      const { errors } = await resolve(codeResolver, { code });
+      expect(message(errors, 'code'), code).toBe('Enter the 6-digit code');
     }
-  });
-});
-
-describe('set-password form', () => {
-  const token = 'a'.repeat(32);
-
-  it('sends the token from the link with the new password', async () => {
-    const { values, errors } = await resolve(setPasswordResolver(token), { password: 'new-password', confirm: 'new-password' });
-    expect(errors).toEqual({});
-    expect(values).toEqual({ token, password: 'new-password' });
-  });
-
-  it('refuses a short password before comparing the two', async () => {
-    const { errors } = await resolve(setPasswordResolver(token), { password: 'short', confirm: 'other' });
-    expect(message(errors, 'password')).toBe('Use at least 8 characters');
-    expect(message(errors, 'confirm')).toBeUndefined();
-  });
-
-  it('refuses two passwords that differ', async () => {
-    const { errors } = await resolve(setPasswordResolver(token), { password: 'new-password', confirm: 'new-passwore' });
-    expect(message(errors, 'confirm')).toBe('The two passwords do not match');
-  });
-});
-
-describe('passwords never carry whitespace', () => {
-  it('strips spaces and tabs from the sign-in password', async () => {
-    const { values } = await resolve(loginResolver, { email: 'ramesh@apexauto.in', password: '  \t demo 123 ' });
-    expect(values).toEqual({ email: 'ramesh@apexauto.in', password: 'demo123' });
-  });
-
-  it('strips whitespace from the sign-up password', async () => {
-    const { values } = await resolve(signupResolver, { ...filled, password: ' long enough ' });
-    expect((values as { password: string }).password).toBe('longenough');
-  });
-
-  it('strips whitespace from both set-password fields before comparing them', async () => {
-    const { values, errors } = await resolve(setPasswordResolver('t'.repeat(32)), { password: 'long-enough', confirm: ' long-enough\t' });
-    expect(errors).toEqual({});
-    expect(values).toEqual({ token: 't'.repeat(32), password: 'long-enough' });
   });
 });

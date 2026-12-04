@@ -160,7 +160,7 @@ export type AdminLabList = z.infer<typeof adminLabListSchema>;
 /**
  * `POST /admin/labs`: the admin creates a lab directly, with the same basic
  * fields as an application but no PDF. Creates the organisation, the site and
- * the lab user (`invited`), and emails the set-password link.
+ * the lab user (`active`), and emails the onboarding email with a link to sign in.
  */
 export const createAdminLabBodySchema = labBasicsSchema;
 export type CreateAdminLabBody = z.infer<typeof createAdminLabBodySchema>;

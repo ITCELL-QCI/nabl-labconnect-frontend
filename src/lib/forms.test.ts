@@ -60,8 +60,8 @@ describe('applyApiError', () => {
 
   it('returns the API message of a business error', () => {
     const setError = vi.fn();
-    const error = new ApiError(401, { code: 'INVALID_CREDENTIALS', message: 'Wrong email or password.' });
-    expect(applyApiError(error, setError, ['email'])).toBe('Wrong email or password.');
+    const error = new ApiError(401, { code: 'INVALID_CREDENTIALS', message: 'Wrong or expired code.' });
+    expect(applyApiError(error, setError, ['email'])).toBe('Wrong or expired code.');
     expect(setError).not.toHaveBeenCalled();
   });
 

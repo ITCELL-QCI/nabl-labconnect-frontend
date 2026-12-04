@@ -26,7 +26,7 @@ import { useCreateLab } from './hooks';
 
 /**
  * The admin creates a lab without an application: the organisation, the lab and its one user are created
- * at once, and the contact person gets an email with a link to set a password.
+ * at once, and the contact person gets an onboarding email with a link to sign in.
  */
 export function CreateLabForm() {
   const create = useCreateLab();
@@ -48,7 +48,7 @@ export function CreateLabForm() {
         </PanelHeader>
         <PanelBody>
           <Banner tone="good" title={`${lab.name} is on Lab Connect.`}>
-            We emailed {lab.contactEmail} a link to set a password. After signing in, the lab adds its tests, prices,
+            We emailed {lab.contactEmail} an onboarding email with a link to sign in. After signing in with a one-time code, the lab adds its tests, prices,
             receiving slots and bank account, and can then be booked.
           </Banner>
           <KeyValue
@@ -146,7 +146,7 @@ export function CreateLabForm() {
             <Field
               label="Email"
               className="col-span-full"
-              hint="The lab signs in with this address. We email it a link to set a password."
+              hint="The lab signs in with this address, using a one-time code we email to it."
               error={errors.email?.message}
             >
               <Input type="email" autoComplete="off" {...register('email')} />
@@ -156,7 +156,7 @@ export function CreateLabForm() {
         <PanelFooter>
           <ButtonLink href="/admin/labs">Cancel</ButtonLink>
           <Button variant="primary" type="submit" disabled={busy}>
-            {busy ? 'Creating…' : 'Create lab and send invitation'}
+            {busy ? 'Creating…' : 'Create lab and send onboarding email'}
           </Button>
         </PanelFooter>
       </Panel>

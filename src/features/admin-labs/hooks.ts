@@ -70,7 +70,7 @@ export function useLabAccreditation() {
   });
 }
 
-/** Create a lab directly: the API creates the organisation, the lab and its user, and emails the set-password link. */
+/** Create a lab directly: the API creates the organisation, the lab and its user, and emails the onboarding email. */
 export function useCreateLab() {
   const queryClient = useQueryClient();
   return useMutation({

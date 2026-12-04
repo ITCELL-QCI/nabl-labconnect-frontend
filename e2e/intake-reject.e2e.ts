@@ -7,7 +7,7 @@ test('sample rejected at intake: refund shown and processed', async ({ person })
   const admin = await person('admin');
   const labPage = await person('lab');
   const buyerPage = await person('buyer');
-  await signIn(admin, ADMIN.email, ADMIN.password);
+  await signIn(admin, ADMIN.email);
   const { lab } = await labAndBuyer(admin, labPage, buyerPage, id);
 
   await findLabAndSelectTest(buyerPage, lab);

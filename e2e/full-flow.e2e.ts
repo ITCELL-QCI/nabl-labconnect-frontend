@@ -2,7 +2,7 @@ import {
   AVAILABLE,
   PAID_OUT,
   PENDING,
-  acceptInvitation,
+  signInFromOnboardingEmail,
   checkIn,
   fillLabBasics,
   findLabAndSelectTest,
@@ -46,7 +46,7 @@ test('full flow: lab onboarding to disbursement', async ({ person }) => {
 
   await test.step('the admin approves the application', async () => {
     const page = adminPage;
-    await signIn(page, ADMIN.email, ADMIN.password);
+    await signIn(page, ADMIN.email);
     await visit(page, '/admin/applications');
     await card(page, lab.name, 'Review').getByRole('link', { name: 'Review' }).click();
     await expect(page).toHaveURL(/\/admin\/applications\/[0-9a-f-]{36}/);
@@ -58,8 +58,8 @@ test('full flow: lab onboarding to disbursement', async ({ person }) => {
     await snap(page, 'application-approved');
   });
 
-  await test.step('the lab sets its password from the invitation email and signs in', async () => {
-    await acceptInvitation(labPage, lab);
+  await test.step('the lab follows its onboarding email and signs in with a code', async () => {
+    await signInFromOnboardingEmail(labPage, lab);
   });
 
   await test.step('the lab adds a priced test, its request form, slots and a bank account', async () => {
