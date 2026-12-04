@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import {
   Button,
@@ -37,8 +37,31 @@ export function SignUpForm() {
     register,
     handleSubmit,
     setError,
+    reset,
     formState: { errors },
   } = useForm({ resolver: signupResolver, defaultValues: SIGNUP_DEFAULTS });
+
+  // Next.js keeps this page mounted but hidden (React Activity) after navigating away. Once an account
+  // has been created, start over when the page is hidden, so it does not come back on the code step or
+  // with the last person's details. A half-filled form is kept.
+  const created = useRef(false);
+  useEffect(() => {
+    created.current = signup.isSuccess;
+  }, [signup.isSuccess]);
+  const resetSignup = signup.reset;
+  const resetRequest = requestCode.reset;
+  useLayoutEffect(
+    () => () => {
+      if (!created.current) return;
+      created.current = false;
+      setDetails(null);
+      setFormError(null);
+      reset(SIGNUP_DEFAULTS);
+      resetSignup();
+      resetRequest();
+    },
+    [reset, resetSignup, resetRequest],
+  );
 
   /** Puts an error about the details on its input. False when it is not about the details. */
   const showDetailsError = (error: unknown): boolean => {

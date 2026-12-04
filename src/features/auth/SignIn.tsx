@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { useState } from 'react';
+import { useLayoutEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { Button, Field, FormError, Input, Panel } from '@/components/ui';
 import { applyApiError } from '@/lib/forms';
@@ -70,10 +70,23 @@ function CodeStep({ email, onChangeEmail }: { email: string; onChangeEmail: () =
 export function SignIn() {
   const [email, setEmail] = useState('');
   const [codeSent, setCodeSent] = useState(false);
+  /** Bumped to start the email step afresh. */
+  const [attempt, setAttempt] = useState(0);
+
+  // Next.js keeps this page mounted but hidden (React Activity) after navigating away, e.g. after signing in.
+  // Start over whenever it is hidden, so signing out does not bring back the old code step or "Signing in…".
+  useLayoutEffect(
+    () => () => {
+      setCodeSent(false);
+      setEmail('');
+      setAttempt((n) => n + 1);
+    },
+    [],
+  );
 
   return (
     <>
-      <Panel>
+      <Panel key={attempt}>
         {codeSent ? (
           <CodeStep email={email} onChangeEmail={() => setCodeSent(false)} />
         ) : (
