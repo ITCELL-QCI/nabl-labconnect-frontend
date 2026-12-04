@@ -66,7 +66,7 @@ describe('applyApiError', () => {
   });
 
   it('has a fallback for anything else', () => {
-    expect(errorMessage(new TypeError('x'))).toBe('Something went wrong. Please try again.');
+    expect(errorMessage(new TypeError('x'))).toBe('Something went wrong on our side. Please try again in a few minutes.');
   });
 });
 

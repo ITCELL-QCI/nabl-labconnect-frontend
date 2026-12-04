@@ -173,7 +173,7 @@ async function send(route: RouteDef, input: LooseInput, options: CallOptions): P
     if (cause instanceof DOMException && cause.name === 'AbortError') throw cause;
     throw new ApiError(
       0,
-      { code: CLIENT_ERROR_CODES.network, message: 'Could not reach the server. Check your connection and try again.' },
+      { code: CLIENT_ERROR_CODES.network, message: 'We could not reach Lab Connect. Check your internet connection and try again.' },
       { cause },
     );
   }
@@ -195,13 +195,13 @@ async function send(route: RouteDef, input: LooseInput, options: CallOptions): P
     }
     throw new ApiError(response.status, {
       code: CLIENT_ERROR_CODES.badResponse,
-      message: `The server answered with an error (${response.status}).`,
+      message: 'Lab Connect is not responding properly right now. Please try again in a few minutes.',
     });
   }
   if (!parsed) {
     throw new ApiError(response.status, {
       code: CLIENT_ERROR_CODES.badResponse,
-      message: 'The server sent a response that could not be read.',
+      message: 'Lab Connect is not responding properly right now. Please try again in a few minutes.',
     });
   }
 

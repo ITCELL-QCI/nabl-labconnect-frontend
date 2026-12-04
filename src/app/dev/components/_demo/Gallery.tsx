@@ -563,7 +563,7 @@ export function Gallery() {
         </Panel>
         <Panel>
           <ErrorState title="Could not load your tests" onRetry={() => toast('Trying again')}>
-            Could not reach the server. Check your connection and try again.
+            We could not reach Lab Connect. Check your internet connection and try again.
           </ErrorState>
         </Panel>
         <Panel>

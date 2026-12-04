@@ -219,6 +219,10 @@ export const ERROR_CODES = [
   'EMAIL_ALREADY_REGISTERED',
   'INVALID_TOKEN',
   'GSTIN_INVALID',
+  /** The mail server refused the address (it does not exist, or bounced before and is blocked). */
+  'EMAIL_UNDELIVERABLE',
+  /** Email could not be sent for now (the mail server is down or refused us); trying later may work. */
+  'EMAIL_SERVICE_UNAVAILABLE',
   // files
   'FILE_TOO_LARGE',
   'UNSUPPORTED_FILE_TYPE',
@@ -269,6 +273,8 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   EMAIL_ALREADY_REGISTERED: 409,
   INVALID_TOKEN: 400,
   GSTIN_INVALID: 422,
+  EMAIL_UNDELIVERABLE: 422,
+  EMAIL_SERVICE_UNAVAILABLE: 503,
   FILE_TOO_LARGE: 413,
   UNSUPPORTED_FILE_TYPE: 415,
   INVALID_FILE_REFERENCE: 422,
