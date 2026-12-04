@@ -73,7 +73,7 @@ export function ApplicationDetail() {
 
       {application.status === 'approved' ? (
         <Banner tone="good" title="Approved.">
-          The lab was created and {application.email} was invited to set a password. Verify its payout bank account
+          The lab was created and {application.email} was sent an onboarding email with a link to sign in. Verify its payout bank account
           below once the lab has added one.
         </Banner>
       ) : null}

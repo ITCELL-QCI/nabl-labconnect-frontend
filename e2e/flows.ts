@@ -4,19 +4,20 @@
  */
 import { expect, type Page } from '@playwright/test';
 import {
-  PASSWORD,
   card,
   chooseFile,
+  codeIn,
+  emailIdsTo,
   firstEnabledOption,
   gstin,
   kolkataDate,
   panel,
   pdf,
   png,
-  setPasswordPath,
   signIn,
   snap,
   visit,
+  waitForEmail,
 } from './support';
 
 export interface Lab {
@@ -74,21 +75,19 @@ export async function createLabAsAdmin(admin: Page, lab: Lab, id: string): Promi
   await expect(admin.getByRole('heading', { name: 'Create lab', level: 1 })).toBeVisible();
   await fillLabBasics(admin, lab, id);
   await snap(admin, 'create-lab-form');
-  await admin.getByRole('button', { name: 'Create lab and send invitation' }).click();
+  await admin.getByRole('button', { name: 'Create lab and send onboarding email' }).click();
   await expect(admin.getByRole('heading', { name: 'Lab created' })).toBeVisible();
-  await expect(admin.getByText(`We emailed ${lab.email} a link to set a password.`)).toBeVisible();
+  await expect(admin.getByText(`We emailed ${lab.email} an onboarding email with a link to sign in.`)).toBeVisible();
   await snap(admin, 'create-lab-done');
 }
 
-/** The lab opens the set-password link from its invitation email, sets a password and signs in. */
-export async function acceptInvitation(page: Page, lab: Lab): Promise<void> {
-  await visit(page, await setPasswordPath(lab.email));
-  await page.getByLabel('New password').fill(PASSWORD);
-  await page.getByLabel('Type it again').fill(PASSWORD);
-  await page.getByRole('button', { name: /Set password/ }).click();
-  await expect(page.getByText('Password saved.')).toBeVisible();
-  await page.getByRole('link', { name: 'Go to sign in' }).click();
-  await signIn(page, lab.email, PASSWORD);
+/** The lab follows the sign-in link in its onboarding email and signs in with a one-time code. */
+export async function signInFromOnboardingEmail(page: Page, lab: Lab): Promise<void> {
+  const text = await waitForEmail(lab.email, 'is now on Lab Connect');
+  const link = text.match(/https?:\/\/\S+\/login\b/)?.[0];
+  if (!link) throw new Error(`No sign-in link in the onboarding email to ${lab.email}:\n${text}`);
+  expect(new URL(link).pathname).toBe('/login');
+  await signIn(page, lab.email);
   await expect(page).toHaveURL(/\/lab/);
 }
 
@@ -145,7 +144,7 @@ export async function verifyBankAccount(admin: Page, lab: Lab): Promise<void> {
   await expect(admin.getByRole('row', { name: new RegExp(lab.name) }).getByText('Verified')).toBeVisible();
 }
 
-/** A buyer signs up on /signup and lands on search. */
+/** A buyer signs up on /signup, verifies the email with the code it is sent, and lands on search. */
 export async function signUpBuyer(page: Page, buyer: Buyer, id: string): Promise<void> {
   await visit(page, '/signup');
   await page.getByLabel('Legal name').fill(buyer.org);
@@ -153,12 +152,16 @@ export async function signUpBuyer(page: Page, buyer: Buyer, id: string): Promise
   await page.getByLabel('Your name').fill('Rohit Deshmukh');
   await page.getByLabel('Phone').fill('9811000222');
   await page.getByLabel('Work email').fill(buyer.email);
-  await page.getByLabel('Password', { exact: true }).fill(PASSWORD);
   await page.getByLabel('Site name').fill('Chakan plant');
   await page.getByLabel('City').fill('Pune');
   await page.getByLabel('Address').fill('Gat 45, Chakan MIDC');
   await page.getByLabel('PIN code').fill('410501');
-  await page.getByRole('button', { name: /Create account|Sign up/ }).click();
+  const earlier = await emailIdsTo(buyer.email);
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(page.getByRole('heading', { name: 'Verify your email' })).toBeVisible();
+  const code = codeIn(await waitForEmail(buyer.email, 'verification code', earlier), buyer.email);
+  await page.getByLabel('Code', { exact: true }).fill(code);
+  await page.getByRole('button', { name: 'Verify and create account' }).click();
   await expect(page).toHaveURL(/\/search/);
 }
 
@@ -312,7 +315,7 @@ export async function labAndBuyer(admin: Page, labPage: Page, buyerPage: Page, i
   const lab = newLab(id);
   const buyer = newBuyer(id);
   await createLabAsAdmin(admin, lab, id);
-  await acceptInvitation(labPage, lab);
+  await signInFromOnboardingEmail(labPage, lab);
   await setUpLabProfile(labPage, lab);
   await verifyBankAccount(admin, lab);
   await signUpBuyer(buyerPage, buyer, id);

@@ -128,7 +128,7 @@ export function applyApiErrorWithCodes<V extends FieldValues>(
 /** The text to show for any thrown value: the API's own message when there is one. */
 export function errorMessage(error: unknown): string {
   if (isApiError(error)) return error.message;
-  return 'Something went wrong. Please try again.';
+  return 'Something went wrong on our side. Please try again in a few minutes.';
 }
 
 /* ---------- text an input holds -> the value a body wants ---------- */

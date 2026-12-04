@@ -11,8 +11,7 @@ import { promisify } from 'node:util';
 import { expect, test as base, type Download, type Locator, type Page } from '@playwright/test';
 import { API_BUILD_DIR, API_DIR, DATABASE_URL, E2E, apiEnv } from './config.mjs';
 
-export const ADMIN = { email: 'priya@labconnect.in', password: 'demo123' };
-export const PASSWORD = 'e2e-Passw0rd!';
+export const ADMIN = { email: 'priya@labconnect.in' };
 
 /** A short id unique to this run, so the suite can run again on the same database. */
 export function runId(): string {
@@ -61,7 +60,7 @@ interface MailpitSummary {
   Subject: string;
 }
 
-async function searchEmails(to: string): Promise<MailpitSummary[]> {
+export async function searchEmails(to: string): Promise<MailpitSummary[]> {
   const query = encodeURIComponent(`to:"${to}"`);
   const response = await fetch(`${E2E.mailpitUrl}/api/v1/search?query=${query}`);
   return ((await response.json()) as { messages: MailpitSummary[] }).messages;
@@ -87,13 +86,16 @@ export async function waitForEmail(to: string, subject: string, ignore: Readonly
   return message.Text;
 }
 
-/** The set-password link in the invitation email to `to`, as a path on the web app. */
-export async function setPasswordPath(to: string): Promise<string> {
-  const text = await waitForEmail(to, '');
-  const link = text.match(/https?:\/\/\S+\/set-password\?token=[^\s>]+/)?.[0];
-  if (!link) throw new Error(`No set-password link in the email to ${to}:\n${text}`);
-  const url = new URL(link);
-  return `${url.pathname}${url.search}`;
+/** The 6-digit code in a sign-in or sign-up code email. */
+export function codeIn(text: string, to: string): string {
+  const code = text.match(/\b\d{6}\b/)?.[0];
+  if (!code) throw new Error(`No code in the email to ${to}:\n${text}`);
+  return code;
+}
+
+/** The ids of the emails already sent to `to`, so a wait can skip them. */
+export async function emailIdsTo(to: string): Promise<Set<string>> {
+  return new Set((await searchEmails(to)).map((message) => message.ID));
 }
 
 /**
@@ -105,18 +107,15 @@ export async function visit(page: Page, path: string): Promise<void> {
   await page.waitForLoadState('networkidle');
 }
 
-/** Signs in through both steps: the password, then the code from the email the API sends to Mailpit. */
-export async function signIn(page: Page, email: string, password: string): Promise<void> {
+/** Signs in without a password: the email, then the one-time code the API sends to Mailpit. */
+export async function signIn(page: Page, email: string): Promise<void> {
   await visit(page, '/login');
-  const earlier = new Set((await searchEmails(email)).map((message) => message.ID));
+  const earlier = await emailIdsTo(email);
   await page.getByLabel('Email').fill(email);
-  await page.getByLabel('Password').fill(password);
-  await page.getByRole('button', { name: 'Sign in' }).click();
-  const text = await waitForEmail(email, 'login code', earlier);
-  const code = text.match(/\b\d{6}\b/)?.[0];
-  if (!code) throw new Error(`No login code in the email to ${email}:\n${text}`);
-  await page.getByLabel('Login code').fill(code);
-  await page.getByRole('button', { name: 'Verify and sign in' }).click();
+  await page.getByRole('button', { name: 'Send sign-in code' }).click();
+  const code = codeIn(await waitForEmail(email, 'sign-in code', earlier), email);
+  await page.getByLabel('Code', { exact: true }).fill(code);
+  await page.getByRole('button', { name: 'Sign in', exact: true }).click();
   await expect(page).not.toHaveURL(/\/login/);
 }
 

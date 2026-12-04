@@ -2,7 +2,7 @@
 
 The Next.js frontend of Lab Connect, a marketplace for booking NABL-accredited lab tests. This repo is one of two: the API lives in `../nabl-labconnect-backend`. The plan, locked decisions and the design reference (`Lab_Connect_Prototype.html`) are in the parent folder.
 
-Current state: phases F0 to F9. On top of the foundation (design tokens, component library, app shell, contract sync) the app has the typed API client, real sessions, login, buyer sign-up, set-password, the lab application with its admin review, the lab profile, bank account verification by the admin, lab search, the lab page, the booking form, the bookings lists, the booking page for all three roles, the lab's decisions (accept, counter, reject), and the rest of the booking journey: payment through the mock checkout, invoices, printable sample slips, dispatch, cancelling after payment, sample intake with deviation consent, report upload, release and amendment, share links, the buyer's Reports page, the shared-report page and the public verify page. On top of that: the lab's Payouts page (balances, Disburse, payout history, ledger), disputes and ratings on the booking page, the notifications bell, and the admin screens (overview, all bookings, labs with suspend and restore and a Create lab form, disputes, refunds, ledger, settings, audit log) with the admin's controls on the booking page. The `pnpm e2e` Playwright run covers the whole journey from a lab's application to its payout.
+Current state: phases F0 to F9. On top of the foundation (design tokens, component library, app shell, contract sync) the app has the typed API client, real sessions, login, buyer sign-up with an emailed verification code, the lab application with its admin review, the lab profile, bank account verification by the admin, lab search, the lab page, the booking form, the bookings lists, the booking page for all three roles, the lab's decisions (accept, counter, reject), and the rest of the booking journey: payment through the mock checkout, invoices, printable sample slips, dispatch, cancelling after payment, sample intake with deviation consent, report upload, release and amendment, share links, the buyer's Reports page, the shared-report page and the public verify page. On top of that: the lab's Payouts page (balances, Disburse, payout history, ledger), disputes and ratings on the booking page, the notifications bell, and the admin screens (overview, all bookings, labs with suspend and restore and a Create lab form, disputes, refunds, ledger, settings, audit log) with the admin's controls on the booking page. The `pnpm e2e` Playwright run covers the whole journey from a lab's application to its payout.
 
 ## Setup
 
@@ -51,7 +51,7 @@ src/
 ├── app/
 │   ├── layout.tsx             font, theme script, Query and Toast providers
 │   ├── globals.css            design tokens and their Tailwind mapping
-│   ├── (public)/              login, signup, set-password, join, verify, shared/[token]
+│   ├── (public)/              login, signup, join, verify, shared/[token]
 │   ├── (buyer)/               search, labs/[id], labs/[id]/book, bookings, reports
 │   ├── (lab)/lab/             requests, bookings, intake, testing, profile, payouts
 │   ├── (admin)/admin/         overview, bookings, labs, applications, disputes, refunds, ledger, settings, audit-log
@@ -67,7 +67,7 @@ src/
 │   └── booking/               StatusChip, ProgressTrack, MiniTrack, BookingRow, BookingHeader, BookingTestsTable,
 │                              NextActionBox, Timeline, PriceBreakdown, SampleSlip, status.ts (label and tone per status)
 ├── features/                  one folder per area: query hooks (hooks.ts), form logic (forms.ts) and screens
-│   ├── auth/                  login, sign-up, set-password, sign-out
+│   ├── auth/                  login and sign-up by emailed code, sign-out
 │   ├── files/                 upload, open through a signed link, FileRow
 │   ├── lab-application/       /join form, admin list, detail and review
 │   ├── lab-profile/           details, request form, tests, slots, holidays, bank account
@@ -161,7 +161,7 @@ const file = await callApi('fileUpload', { body: { kind: 'application_form' }, f
 
 There are three roles (`buyer`, `lab`, `admin`, from the contract). The API sets two cookies when a sign-in is finished: `lc_session` (httpOnly, the session) and `lc_role` (readable, a routing hint).
 
-Signing in takes two steps (`features/auth/SignIn.tsx`): email and password (`POST /auth/login`), then the 6-digit code the API emails (`POST /auth/login/verify`). The code step shows where the code went, a countdown to its expiry, and a resend link once the API's cooldown has passed (`POST /auth/login/resend`). An expired, closed or throttled sign-in goes back to the password step with the API's message. In development the API's `LOGIN_CODE_DEMO=000000` makes every code `000000`; otherwise read it in Mailpit (http://localhost:8026). The e2e run uses real codes and reads them from Mailpit.
+There are no passwords. Signing in takes two steps (`features/auth/SignIn.tsx`): the email (`POST /auth/otp`, which emails a 6-digit code), then the code (`POST /auth/login`). Buyer sign-up (`features/auth/SignUpForm.tsx`) works the same way: the details are checked and a code is emailed (`POST /auth/signup/otp`), and the account is created with the code (`POST /auth/signup`). Both code steps use `OtpCodeStep` (the code input, a resend link after 30 seconds, and a way back). Approved labs get an onboarding email with a link to `/login`. In development the API's `LOGIN_CODE_DEMO=000000` makes every code `000000`; otherwise read it in Mailpit (http://localhost:8026) or the API log. The e2e run uses real codes and reads them from Mailpit.
 
 - `src/proxy.ts` reads `lc_role` and redirects each visitor to the area the role may open (`src/lib/routes.ts`). This is a convenience, not security.
 - The layout of every signed-in area (`RoleShell`, and `SessionShell required` for the shared booking page) confirms the session with `GET /auth/me` through `requireSession()` and redirects to `/login` when there is none, or to the user's own home when the role does not match. The top bar shows the user's name, role and organisation from that answer; client components read it with `useSession()`.
@@ -202,7 +202,7 @@ Money inputs hold rupees as text and are converted with `rupeesToPaise`; an empt
 
 Playwright specs in `e2e/` drive the real app in the installed Google Chrome (`channel: 'chrome'`), each person (lab, buyer, admin) in their own browser context:
 
-- `full-flow.e2e.ts`: a lab applies on `/join` with its PDF, the admin approves, the lab sets its password from the Mailpit email, adds a priced test, its request form, slots and a bank account, the admin verifies the account; a buyer signs up, searches, books with a filled request form; the lab counters, the buyer accepts and pays on the mock checkout after one failed attempt, opens the slips and records a courier dispatch; the lab checks the sample in by slip reference, uploads the report with its ULR and releases it; the buyer downloads it, verifies it on `/verify` by ULR and by file, and rates the lab; the lab's balance moves from pending to available, the lab disburses, and the admin sees the payout in the ledger.
+- `full-flow.e2e.ts`: a lab applies on `/join` with its PDF, the admin approves, the lab signs in from its onboarding email with a code read from Mailpit, adds a priced test, its request form, slots and a bank account, the admin verifies the account; a buyer signs up with an emailed code, searches, books with a filled request form; the lab counters, the buyer accepts and pays on the mock checkout after one failed attempt, opens the slips and records a courier dispatch; the lab checks the sample in by slip reference, uploads the report with its ULR and releases it; the buyer downloads it, verifies it on `/verify` by ULR and by file, and rates the lab; the lab's balance moves from pending to available, the lab disburses, and the admin sees the payout in the ledger.
 - `intake-reject.e2e.ts`: the lab rejects a sample at intake; the buyer sees the refund; the admin processes it.
 - `request-expiry.e2e.ts`: a request expires through the sweep (the reply deadline is moved into the past in the e2e database, then the API's one-shot sweep, `dist-e2e/jobs-once.js`, runs).
 - `dispute.e2e.ts`: a dispute is raised and closed; the lab's balance does not change.
@@ -211,7 +211,7 @@ The shorter specs create their lab through the admin's Create lab screen. Every 
 
 `pnpm e2e` (`scripts/e2e.mjs`) never touches the dev setup. With the docker services of the API repo running, it:
 
-1. creates the database `labconnect_e2e` if needed, applies the migrations and runs the seed (the admin `priya@labconnect.in` / `demo123` comes from it);
+1. creates the database `labconnect_e2e` if needed, applies the migrations and runs the seed (the admin `priya@labconnect.in` comes from it);
 2. creates the bucket `labconnect-e2e` and uses Redis database 5;
 3. builds the API into `../nabl-labconnect-backend/dist-e2e` and the web app into `.next-e2e` (`NEXT_DIST_DIR`), with `NEXT_PUBLIC_API_URL=http://localhost:3141/v1`;
 4. starts the API on 3141, the worker, and `next start` on 3140 (logs in `.tmp/e2e/logs/`);

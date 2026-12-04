@@ -11,7 +11,7 @@ export interface StatProps {
 
 export function Stat({ value, label, tone = 'default', className }: StatProps) {
   return (
-    <div className={cx('rounded-xl border border-line bg-surface px-4 py-[14px]', className)}>
+    <div className={cx('h-full rounded-xl border border-line bg-surface px-4 py-[14px]', className)}>
       <div className={cx('text-[24px] font-semibold tracking-[-.02em]', tone === 'bad' && 'text-bad')}>{value}</div>
       <div className="text-[13px] text-muted">{label}</div>
     </div>

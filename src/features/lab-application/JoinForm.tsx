@@ -102,8 +102,8 @@ export function JoinForm() {
             ]}
           />
           <p className="text-[14px] text-muted">
-            When the application is approved, the contact person gets an email with a link to set a password. After
-            signing in, the lab adds its tests, prices, receiving slots and bank account, and can then be booked.
+            When the application is approved, the contact person gets an email with a link to sign in, using a
+            one-time code sent to this email. After signing in, the lab adds its tests, prices, receiving slots and bank account, and can then be booked.
           </p>
         </PanelBody>
         <PanelFooter>

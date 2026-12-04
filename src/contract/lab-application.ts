@@ -4,7 +4,7 @@
 /**
  * Lab onboarding: the public application and the admin's review of it.
  * Approval creates the lab organisation, its site and its one user (status
- * `invited`), and emails that user a set-password link.
+ * `active`), and emails that user an onboarding email with a link to sign in.
  */
 import { z } from 'zod';
 import {

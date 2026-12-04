@@ -9,7 +9,7 @@ export default function Page() {
     <>
       <PageHeader
         title="Lab applications"
-        sub="Labs that asked to join. Check the application form and certificates, then approve or reject. Approving creates the lab and invites its user."
+        sub="Labs that asked to join. Check the application form and certificates, then approve or reject. Approving creates the lab and emails its user a link to sign in."
       />
       <ApplicationsList />
     </>

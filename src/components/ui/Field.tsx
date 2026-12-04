@@ -23,7 +23,10 @@ export function useFieldControl(props: { id?: string; 'aria-describedby'?: strin
 
 export interface FieldProps {
   label: ReactNode;
-  /** Lighter text under the label. */
+  /**
+   * Lighter text under the control. It goes below, not between the label and the control, so the
+   * controls of fields side by side in a grid line up whether or not each has a hint.
+   */
   hint?: ReactNode;
   /** Validation message; also marks the control as invalid. */
   error?: ReactNode;
@@ -34,7 +37,7 @@ export interface FieldProps {
   children: ReactNode;
 }
 
-/** Label, optional hint, the control, and its error message. */
+/** Label, the control, an optional hint, and its error message. */
 export function Field({ label, hint, error, optional, className, children }: FieldProps) {
   const id = useId();
   const hintId = `${id}-hint`;
@@ -46,12 +49,12 @@ export function Field({ label, hint, error, optional, className, children }: Fie
         {label}
         {optional ? <span className="font-normal"> (optional)</span> : null}
       </label>
+      <FieldContext.Provider value={{ id, describedBy, invalid: Boolean(error) }}>{children}</FieldContext.Provider>
       {hint ? (
         <span id={hintId} className="text-[13px] text-muted">
           {hint}
         </span>
       ) : null}
-      <FieldContext.Provider value={{ id, describedBy, invalid: Boolean(error) }}>{children}</FieldContext.Provider>
       {error ? (
         <p id={errorId} role="alert" className="mt-px text-[13px] text-bad">
           {error}

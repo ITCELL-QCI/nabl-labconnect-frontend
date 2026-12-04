@@ -35,15 +35,7 @@ import {
   suspendLabBodySchema,
   verifyLabBankAccountBodySchema,
 } from './admin';
-import {
-  loginBodySchema,
-  loginChallengeSchema,
-  loginResendBodySchema,
-  loginVerifyBodySchema,
-  meSchema,
-  setPasswordBodySchema,
-  signupBodySchema,
-} from './auth';
+import { loginBodySchema, meSchema, requestOtpBodySchema, signupBodySchema, signupOtpBodySchema } from './auth';
 import {
   bookingCreatedSchema,
   bookingDetailSchema,
@@ -209,44 +201,44 @@ function defineRoutes<const T extends Record<string, RouteDef>>(routes: T): T {
 
 export const ROUTES = defineRoutes({
   /* ---------- auth ---------- */
+  authSignupOtp: {
+    method: 'POST',
+    path: '/auth/signup/otp',
+    area: 'auth',
+    summary: 'Check buyer sign-up details and email a code to verify the address',
+    access: 'public',
+    body: signupOtpBodySchema,
+    response: okSchema,
+    status: 200,
+  },
   authSignup: {
     method: 'POST',
     path: '/auth/signup',
     area: 'auth',
-    summary: 'Create a buyer organisation, its user and first site, and log in',
+    summary: 'With the emailed code: create a buyer organisation, its user and first site, and log in',
     access: 'public',
     body: signupBodySchema,
     response: meSchema,
     status: 201,
   },
+  authRequestOtp: {
+    method: 'POST',
+    path: '/auth/otp',
+    area: 'auth',
+    summary: 'Email a one-time login code',
+    access: 'public',
+    body: requestOtpBodySchema,
+    response: okSchema,
+    status: 200,
+  },
   authLogin: {
     method: 'POST',
     path: '/auth/login',
     area: 'auth',
-    summary: 'Check email and password and email a one-time login code',
+    summary: 'Log in with email and the emailed code; sets the session cookie',
     access: 'public',
     body: loginBodySchema,
-    response: loginChallengeSchema,
-    status: 200,
-  },
-  authLoginVerify: {
-    method: 'POST',
-    path: '/auth/login/verify',
-    area: 'auth',
-    summary: 'Finish logging in with the emailed code; sets the session cookie',
-    access: 'public',
-    body: loginVerifyBodySchema,
     response: meSchema,
-    status: 200,
-  },
-  authLoginResend: {
-    method: 'POST',
-    path: '/auth/login/resend',
-    area: 'auth',
-    summary: 'Email a new login code for an open login',
-    access: 'public',
-    body: loginResendBodySchema,
-    response: loginChallengeSchema,
     status: 200,
   },
   authLogout: {
@@ -265,16 +257,6 @@ export const ROUTES = defineRoutes({
     summary: 'The logged-in user, its organisation and site',
     access: ANY_ROLE,
     response: meSchema,
-    status: 200,
-  },
-  authSetPassword: {
-    method: 'POST',
-    path: '/auth/set-password',
-    area: 'auth',
-    summary: 'Set a password from an invitation link',
-    access: 'public',
-    body: setPasswordBodySchema,
-    response: okSchema,
     status: 200,
   },
 

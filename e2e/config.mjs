@@ -50,6 +50,9 @@ export function apiEnv() {
     S3_SECRET_KEY: 'local',
     SMTP_HOST: 'localhost',
     SMTP_PORT: E2E.smtpPort,
+    // Blank, so a developer's real SMTP login in the API's .env does not apply: e2e reads Mailpit.
+    SMTP_USER: '',
+    SMTP_PASS: '',
     MAIL_FROM: 'no-reply@labconnect.local',
     PAYMENT_GATEWAY: 'mock',
     PAYMENT_WEBHOOK_SECRET: 'e2e-webhook-secret',

@@ -2,7 +2,7 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { useRouter } from 'next/navigation';
-import type { LoginBody, LoginResendBody, LoginVerifyBody, Me, SetPasswordBody, SignupBody } from '@/contract';
+import type { LoginBody, Me, RequestOtpBody, SignupBody, SignupOtpBody } from '@/contract';
 import { callApi, isApiError } from '@/lib/api';
 import { LOGIN_PATH, ROLE_HOME } from '@/lib/routes';
 
@@ -17,42 +17,35 @@ function useEnterApp() {
   };
 }
 
-/** Sign in, step one: email and password. Success means a code was emailed; no session yet. */
-export function useLogin() {
+/** Email a one-time sign-in code. The API answers the same whether or not the email has an account. */
+export function useRequestOtp() {
   return useMutation({
-    mutationFn: (body: LoginBody) => callApi('authLogin', { body }),
+    mutationFn: (body: RequestOtpBody) => callApi('authRequestOtp', { body }),
   });
 }
 
-/** Sign in, step two: the emailed code. On success the browser holds the session and moves to the role's home. */
-export function useVerifyLogin() {
+/** Sign in with the email and the code it was sent. On success the browser holds the session and moves to the role's home. */
+export function useLogin() {
   const enter = useEnterApp();
   return useMutation({
-    mutationFn: (body: LoginVerifyBody) => callApi('authLoginVerify', { body }),
+    mutationFn: (body: LoginBody) => callApi('authLogin', { body }),
     onSuccess: enter,
   });
 }
 
-/** Emails a new code for the open sign-in. */
-export function useResendLoginCode() {
+/** Checks the sign-up details and emails a code to verify the address. Creates nothing yet. */
+export function useRequestSignupOtp() {
   return useMutation({
-    mutationFn: (body: LoginResendBody) => callApi('authLoginResend', { body }),
+    mutationFn: (body: SignupOtpBody) => callApi('authSignupOtp', { body }),
   });
 }
 
-/** Buyer sign-up. The API signs the new user in, so success continues straight into the app. */
+/** Buyer sign-up, with the emailed code. The API signs the new user in, so success continues straight into the app. */
 export function useSignup() {
   const enter = useEnterApp();
   return useMutation({
     mutationFn: (body: SignupBody) => callApi('authSignup', { body }),
     onSuccess: enter,
-  });
-}
-
-/** Set a password from an invitation link. It does not sign in: the user then logs in. */
-export function useSetPassword() {
-  return useMutation({
-    mutationFn: (body: SetPasswordBody) => callApi('authSetPassword', { body }),
   });
 }
 
