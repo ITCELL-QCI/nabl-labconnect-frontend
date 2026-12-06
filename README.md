@@ -175,6 +175,7 @@ Money inputs hold rupees as text and are converted with `rupeesToPaise`; an empt
 
 ## Search and bookings
 
+- **Search suggestions.** "What do you need tested?" is a `Combobox` (`components/ui`, the WAI-ARIA combobox pattern: arrow keys, Enter, Escape). It asks `GET /search/suggest` 200 ms after the last key (`useSearchSuggestions`: cached for five minutes, older requests aborted, the previous list kept while the next loads) and shows tests, products, standards and labs with the typed words in bold (`features/search/suggestions.ts`). Choosing a lab opens its page; choosing anything else searches for it at once; Enter without choosing searches for the text as typed.
 - **Search state lives in the address.** `features/search/url.ts` is the only code that reads or writes `/search?q=&city=&discipline=&tat=&sort=&page=`. The chosen tests travel the same way: `/labs/[id]/book?tests=id,id`. The bookings lists keep `?view=` and `?page=`.
 - **The booking form holds a slot.** Choosing a slot calls `POST /bookings/slot-hold`; the form shows the hold's remaining time, and when it ends (or the API answers `SLOT_HOLD_EXPIRED` / `SLOT_UNAVAILABLE`) the slot is cleared and the buyer picks again. Files are uploaded first, then the booking references them.
 - **The estimate uses the contract's `computeAmounts`** with the live rates from the public `GET /settings/rates` (`useFeeRates` in `features/booking/rates.ts`); the contract's `DEFAULT_SETTINGS` (`standardFeeRates`) stand in only while they load. The booking page always shows the amounts and rates the API stored.

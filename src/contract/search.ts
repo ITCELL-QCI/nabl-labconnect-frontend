@@ -49,6 +49,49 @@ export const searchLabsQuerySchema = pageQuerySchema
   .refine((v) => (v.lat === undefined) === (v.lng === undefined), { message: 'Send lat and lng together' });
 export type SearchLabsQuery = z.infer<typeof searchLabsQuerySchema>;
 
+/* ---------- suggestions ---------- */
+
+/** Fewest characters for which `GET /search/suggest` looks anything up. */
+export const SEARCH_SUGGEST_MIN_LENGTH = 2;
+/** Most suggestions `GET /search/suggest` returns. */
+export const SEARCH_SUGGEST_LIMIT = 8;
+
+/**
+ * What a suggestion is: a test (a scope line's parameter), a product, a
+ * standard or method, or a lab.
+ */
+export const SEARCH_SUGGESTION_KINDS = ['test', 'product', 'standard', 'lab'] as const;
+export type SearchSuggestionKind = (typeof SEARCH_SUGGESTION_KINDS)[number];
+
+/** `GET /search/suggest` query: the text typed so far in "What do you need tested?". */
+export const searchSuggestQuerySchema = z.object({
+  q: z.string().trim().max(200),
+});
+export type SearchSuggestQuery = z.infer<typeof searchSuggestQuerySchema>;
+
+/**
+ * One suggestion. Only values of active tests are suggested, so searching for
+ * one always finds a lab. `labCount` is how many labs offer it (1 for a lab).
+ * A lab carries its `labId` (to open its page) and its city in `detail`.
+ */
+export const searchSuggestionSchema = z.object({
+  kind: z.enum(SEARCH_SUGGESTION_KINDS),
+  label: z.string(),
+  detail: z.string().nullable(),
+  labCount: z.int().min(1),
+  labId: idSchema.nullable(),
+});
+export type SearchSuggestion = z.infer<typeof searchSuggestionSchema>;
+
+/**
+ * `GET /search/suggest` response: at most `SEARCH_SUGGEST_LIMIT`, best first;
+ * empty for text shorter than `SEARCH_SUGGEST_MIN_LENGTH`.
+ */
+export const searchSuggestResponseSchema = z.object({
+  suggestions: z.array(searchSuggestionSchema),
+});
+export type SearchSuggestResponse = z.infer<typeof searchSuggestResponseSchema>;
+
 /** A test as shown to buyers: an active scope line of a lab. */
 export const publicTestSchema = labTestSchema.omit({ isActive: true });
 export type PublicTest = z.infer<typeof publicTestSchema>;

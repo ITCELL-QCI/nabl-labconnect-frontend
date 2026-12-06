@@ -1,6 +1,7 @@
 export * from './Banner';
 export * from './Button';
 export * from './Chip';
+export * from './Combobox';
 export * from './Drawer';
 export * from './EmptyState';
 export * from './Field';
