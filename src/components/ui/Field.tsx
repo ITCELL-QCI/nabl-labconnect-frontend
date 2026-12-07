@@ -1,7 +1,7 @@
 'use client';
 
 import { createContext, useContext, useId, type ComponentProps, type ReactNode } from 'react';
-import { cx } from '@/lib/cx';
+import { cx, withOverrides } from '@/lib/cx';
 
 interface FieldContextValue {
   id: string;
@@ -89,18 +89,23 @@ const CONTROL =
 
 export function Input({ className, ...rest }: ComponentProps<'input'>) {
   const control = useFieldControl(rest);
-  return <input className={cx(CONTROL, 'h-10', className)} {...rest} {...control} />;
+  return <input className={withOverrides(`${CONTROL} h-10`, className)} {...rest} {...control} />;
 }
 
 export function Select({ className, ...rest }: ComponentProps<'select'>) {
   const control = useFieldControl(rest);
-  return <select className={cx(CONTROL, 'h-10', className)} {...rest} {...control} />;
+  return <select className={withOverrides(`${CONTROL} h-10`, className)} {...rest} {...control} />;
 }
 
 export function Textarea({ className, rows = 3, ...rest }: ComponentProps<'textarea'>) {
   const control = useFieldControl(rest);
   return (
-    <textarea rows={rows} className={cx(CONTROL, 'min-h-[72px] resize-y py-[9px]', className)} {...rest} {...control} />
+    <textarea
+      rows={rows}
+      className={withOverrides(`${CONTROL} min-h-[72px] resize-y py-[9px]`, className)}
+      {...rest}
+      {...control}
+    />
   );
 }
 
