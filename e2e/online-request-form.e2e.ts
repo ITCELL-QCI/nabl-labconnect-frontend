@@ -5,12 +5,13 @@ import { ADMIN, panel, runId, signIn, expect, test, visit } from './support';
 const RESTORED = /We restored your unsaved changes/;
 const PIPES = 'PVC pipes';
 
-/** The accordion header of a form: the standard one or a material's. */
+/** The accordion header of a material's form. */
 const formHeader = (page: Page, name: string) =>
   panel(page, 'Test request form').getByRole('button', { name: new RegExp(`^${name}`) });
 
 /**
- * A lab offers its online request form beside the PDF, and gives one material a form of its own.
+ * A lab offers its online request form beside the PDF for one material, and only an online form,
+ * with questions of its own, for another.
  * The buyer books tests on two materials and answers one form per material, each in its own
  * accordion item; the lab reads the answers on the booking. Both sides auto-save: unsaved work
  * comes back after a reload, except answers to questions the lab has changed since.
@@ -41,7 +42,7 @@ test('a buyer answers the lab’s online request form for each material and the 
     await expect(form.getByRole('radio', { name: 'Both' })).toBeChecked();
     await expect(form.getByPlaceholder('e.g. Purchase order number').last()).toHaveValue('Purchase order number');
     await form.getByRole('button', { name: 'Save form settings' }).click();
-    await expect(labPage.getByText('Request form settings saved')).toBeVisible();
+    await expect(labPage.getByText('Request forms saved')).toBeVisible();
     await labPage.reload();
     await expect(panel(labPage, 'Test request form').getByPlaceholder('e.g. Purchase order number').last()).toHaveValue(
       'Purchase order number',
@@ -49,18 +50,19 @@ test('a buyer answers the lab’s online request form for each material and the 
     await expect(labPage.getByText(RESTORED)).toHaveCount(0);
   });
 
-  await test.step('a test on a second material gets a form of its own', async () => {
+  await test.step('a test on a second material gets a form of its own, the default one to start', async () => {
     await addLabTest(labPage, pipeTest, PIPES);
-    await expect(formHeader(labPage, PIPES)).toContainText('Standard form');
+    await expect(formHeader(labPage, PIPES)).toContainText('PDF');
     await formHeader(labPage, PIPES).click();
+    await expect(formHeader(labPage, LAB_MATERIAL)).toHaveAttribute('aria-expanded', 'false');
     const form = panel(labPage, 'Test request form');
-    await form.getByLabel('Use a form of its own for this material').check();
-    // The material's form starts as a copy of the standard one; the lab makes it online only.
-    await form.getByRole('radio', { name: 'Online form' }).last().check({ force: true });
-    await form.getByLabel('Question 1', { exact: true }).last().fill('Pipe diameter (mm)');
+    // The lab makes it online only, with a question of its own.
+    await form.getByRole('radio', { name: 'Online form' }).check({ force: true });
+    await expect(form.getByText('Default questions')).toBeVisible();
+    await form.getByLabel('Question 1', { exact: true }).fill('Pipe diameter (mm)');
     await form.getByRole('button', { name: 'Save form settings' }).click();
-    await expect(labPage.getByText('Request form settings saved')).toBeVisible();
-    await expect(formHeader(labPage, PIPES)).toContainText('Own form · Online form');
+    await expect(labPage.getByText('Request forms saved')).toBeVisible();
+    await expect(formHeader(labPage, PIPES)).toContainText('Online form');
   });
 
   await findLabAndSelectTest(buyerPage, lab, [pipeTest]);
@@ -89,9 +91,10 @@ test('a buyer answers the lab’s online request form for each material and the 
   await test.step('an answer to a question the lab has changed since is not brought back', async () => {
     await visit(labPage, '/lab/profile');
     const form = panel(labPage, 'Test request form');
+    await expect(formHeader(labPage, LAB_MATERIAL)).toHaveAttribute('aria-expanded', 'true');
     await form.getByLabel('Question 9', { exact: true }).fill('Special remarks');
     await form.getByRole('button', { name: 'Save form settings' }).click();
-    await expect(labPage.getByText('Request form settings saved')).toBeVisible();
+    await expect(labPage.getByText('Request forms saved')).toBeVisible();
 
     await buyerPage.reload();
     await expect(buyerPage.getByText(/has changed 1 question you had answered/)).toBeVisible();

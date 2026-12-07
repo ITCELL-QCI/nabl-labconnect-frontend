@@ -1,5 +1,6 @@
 import type { FieldErrors, Resolver } from 'react-hook-form';
 import {
+  DEFAULT_REQUEST_FORM_FIELDS,
   FORM_FIELD_TYPES,
   REQUEST_FORM_MODES,
   isChoiceField,
@@ -42,13 +43,14 @@ export interface QuestionValues {
   optionsText: string;
 }
 
-/** One material in the builder. With `custom` off it uses the standard form, and the rest is kept but not sent. */
+/** One material's request form in the builder. Every material has one, the default form until the lab changes it. */
 export interface MaterialSettingsValues {
   key: string;
   name: string;
-  custom: boolean;
   mode: RequestFormMode;
   questions: QuestionValues[];
+  /** True while the questions are the default ones: saved so, they follow future updates to the default. */
+  keepDefault: boolean;
   /** The id of the material's current PDF, kept when saved; null when it has none or the lab removed it. */
   pdfId: string | null;
   /** A new PDF for the material, uploaded when the lab saves. Never kept in the draft. */
@@ -56,9 +58,6 @@ export interface MaterialSettingsValues {
 }
 
 export interface RequestFormSettingsValues {
-  /** The standard form: used for every material without a form of its own. */
-  mode: RequestFormMode;
-  questions: QuestionValues[];
   materials: MaterialSettingsValues[];
 }
 
@@ -73,27 +72,25 @@ export function toQuestionValues(field: FormField): QuestionValues {
   };
 }
 
-/** A material as saved: its own form, or (switched off) a copy of the standard one to start from. */
-export function materialSettingsDefaults(profile: LabProfile, material: LabProfile['materials'][number]): MaterialSettingsValues {
-  const own = material.custom;
+/** A material's form as saved. */
+export function materialSettingsDefaults(material: LabProfile['materials'][number]): MaterialSettingsValues {
   return {
     key: material.key,
     name: material.name,
-    custom: own !== null,
-    mode: own?.mode ?? profile.requestFormMode,
-    questions: (own?.fields ?? profile.requestFormFields).map(toQuestionValues),
-    pdfId: own?.requestForm?.id ?? null,
+    mode: material.form.mode,
+    questions: material.form.fields.map(toQuestionValues),
+    keepDefault: material.form.isDefault,
+    pdfId: material.form.requestForm?.id ?? null,
     pdfFile: null,
   };
 }
 
 export function requestFormSettingsDefaults(profile: LabProfile): RequestFormSettingsValues {
-  return {
-    mode: profile.requestFormMode,
-    questions: profile.requestFormFields.map(toQuestionValues),
-    materials: profile.materials.map((material) => materialSettingsDefaults(profile, material)),
-  };
+  return { materials: profile.materials.map(materialSettingsDefaults) };
 }
+
+/** The default questions, to start a material's online form over. */
+export const defaultQuestions = (): QuestionValues[] => DEFAULT_REQUEST_FORM_FIELDS.map(toQuestionValues);
 
 /** A new question with an id none of the others has. */
 export function newQuestion(existing: readonly QuestionValues[]): QuestionValues {
@@ -131,31 +128,20 @@ export function toFormField(q: QuestionValues): FormField {
 }
 
 /**
- * `fields: null` keeps (or goes back to) the default questions. Every material with a form of its
- * own is sent; the others go back to the standard form. A newly picked PDF is uploaded and its id
- * put in `pdfFileId` when the lab saves (`useSetRequestFormSettings`).
+ * Every material's form, in the builder's order. `fields: null` keeps (or goes back to) the default
+ * questions. A newly picked PDF is uploaded and its id put in `pdfFileId` when the lab saves
+ * (`useSetRequestFormSettings`).
  */
-export function toRequestFormSettingsBody(
-  values: RequestFormSettingsValues,
-  keepDefault: boolean,
-): SetRequestFormSettingsBody {
+export function toRequestFormSettingsBody(values: RequestFormSettingsValues): SetRequestFormSettingsBody {
   return {
-    mode: values.mode,
-    fields: keepDefault ? null : values.questions.map(toFormField),
-    materials: values.materials
-      .filter((material) => material.custom)
-      .map((material) => ({
-        material: material.name,
-        mode: material.mode,
-        fields: material.questions.map(toFormField),
-        pdfFileId: material.pdfId,
-      })),
+    materials: values.materials.map((material) => ({
+      material: material.name,
+      mode: material.mode,
+      fields: material.keepDefault ? null : material.questions.map(toFormField),
+      pdfFileId: material.pdfId,
+    })),
   };
 }
-
-/** Indexes in `values.materials` of the materials the body sends, in the body's order. */
-const customIndexes = (values: RequestFormSettingsValues) =>
-  values.materials.flatMap((material, i) => (material.custom ? [i] : []));
 
 type Issue = { type: string; message: string };
 
@@ -166,58 +152,41 @@ function questionIssue(questions: Record<string, Issue>[], index: number, input:
 }
 
 /**
- * Validates with the contract. A message for `fields.2.options` goes under the third question's
- * options box, one for `materials.1.fields.0.label` under that material's first question; anything
- * about a list as a whole goes to the form's root.
+ * Validates with the contract. A message for `materials.1.fields.0.label` goes under that
+ * material's first question, any other about a material under its form; anything about the list as
+ * a whole goes to the form's root.
  */
-export function requestFormSettingsResolver(
-  keepDefault: () => boolean,
-): Resolver<RequestFormSettingsValues, unknown, SetRequestFormSettingsBody> {
+export function requestFormSettingsResolver(): Resolver<RequestFormSettingsValues, unknown, SetRequestFormSettingsBody> {
   return (values) => {
-    const result = checkBody(setRequestFormSettingsBodySchema, toRequestFormSettingsBody(values, keepDefault()));
+    const result = checkBody(setRequestFormSettingsBodySchema, toRequestFormSettingsBody(values));
     if (result.ok) return { values: result.body, errors: {} };
-    const indexes = customIndexes(values);
-    const questions: Record<string, Issue>[] = [];
     const materials: { questions?: Record<string, Issue>[]; root?: Issue }[] = [];
     let root: Issue | undefined;
     for (const issue of result.issues) {
-      const standard = /^fields\.(\d+)\.(\w+)/.exec(issue.path);
       const ofMaterial = /^materials\.(\d+)\.(?:fields\.(\d+)\.(\w+)|(\w+))/.exec(issue.path);
-      if (standard) {
-        questionIssue(questions, Number(standard[1]), standard[2]!, issue.message);
-      } else if (ofMaterial && indexes[Number(ofMaterial[1])] !== undefined) {
-        const entry = (materials[indexes[Number(ofMaterial[1])]!] ??= {});
+      if (ofMaterial && Number(ofMaterial[1]) < values.materials.length) {
+        const entry = (materials[Number(ofMaterial[1])] ??= {});
         if (ofMaterial[2] !== undefined) questionIssue((entry.questions ??= []), Number(ofMaterial[2]), ofMaterial[3]!, issue.message);
         else entry.root ??= { type: 'validate', message: issue.message };
       } else {
         root ??= { type: 'validate', message: issue.message };
       }
     }
-    const errors = {
-      ...(questions.length ? { questions } : {}),
-      ...(materials.length ? { materials } : {}),
-      ...(root ? { root } : {}),
-    };
-    return {
-      values: {},
-      errors: errors as unknown as FieldErrors<RequestFormSettingsValues>,
-    };
+    const errors = { ...(materials.length ? { materials } : {}), ...(root ? { root } : {}) };
+    return { values: {}, errors: errors as unknown as FieldErrors<RequestFormSettingsValues> };
   };
 }
 
 /* ---------- auto-saved draft ---------- */
 
-/** What the builder's draft holds: the forms as the lab left them (without picked files), and whether the standard one is still the default. */
-export function toSettingsDraftData(values: RequestFormSettingsValues, keepDefault: boolean): Record<string, unknown> {
+/** What the builder's draft holds: each material's form as the lab left it, without picked files. */
+export function toSettingsDraftData(values: RequestFormSettingsValues): Record<string, unknown> {
   return {
-    mode: values.mode,
-    questions: values.questions,
-    keepDefault,
     materials: values.materials.map((material) => ({
       key: material.key,
-      custom: material.custom,
       mode: material.mode,
       questions: material.questions,
+      keepDefault: material.keepDefault,
       pdfId: material.pdfId,
     })),
   };
@@ -246,7 +215,7 @@ const toQuestions = (value: unknown): QuestionValues[] | null =>
 
 /** A comparable copy: picked files are never in a draft. */
 const comparable = (values: RequestFormSettingsValues) =>
-  JSON.stringify({ ...values, materials: values.materials.map((material) => ({ ...material, pdfFile: null })) });
+  JSON.stringify(values.materials.map((material) => ({ ...material, pdfFile: null })));
 
 /**
  * The builder's state from a saved draft, or null when the draft is unusable or no different from
@@ -254,35 +223,24 @@ const comparable = (values: RequestFormSettingsValues) =>
  * key; one the lab no longer has is dropped, and one that is new starts as saved. A material keeps
  * its PDF as the draft has it only when that is the saved PDF or none.
  */
-export function restoreSettingsDraft(
-  profile: LabProfile,
-  data: unknown,
-): { values: RequestFormSettingsValues; keepDefault: boolean } | null {
+export function restoreSettingsDraft(profile: LabProfile, data: unknown): RequestFormSettingsValues | null {
   if (typeof data !== 'object' || data === null || Array.isArray(data)) return null;
   const saved = data as Record<string, unknown>;
-  const questions = toQuestions(saved.questions);
-  if (!isMode(saved.mode) || !questions) return null;
+  if (!Array.isArray(saved.materials)) return null;
   const current = requestFormSettingsDefaults(profile);
   const drafted = new Map(
-    (Array.isArray(saved.materials) ? saved.materials : []).flatMap((entry: unknown) => {
+    saved.materials.flatMap((entry: unknown) => {
       const m = (typeof entry === 'object' && entry !== null ? entry : {}) as Record<string, unknown>;
       return isText(m.key) ? [[m.key, m] as const] : [];
     }),
   );
-  const materials = current.materials.map((material) => {
-    const m = drafted.get(material.key);
-    const ownQuestions = toQuestions(m?.questions);
-    if (!m || typeof m.custom !== 'boolean' || !isMode(m.mode) || !ownQuestions) return material;
-    return {
-      ...material,
-      custom: m.custom,
-      mode: m.mode,
-      questions: ownQuestions,
-      pdfId: m.pdfId === null ? null : material.pdfId,
-    };
-  });
-  const values: RequestFormSettingsValues = { mode: saved.mode, questions, materials };
-  const keepDefault = saved.keepDefault === true && profile.requestFormIsDefault;
-  if (comparable(values) === comparable(current)) return null;
-  return { values, keepDefault };
+  const values: RequestFormSettingsValues = {
+    materials: current.materials.map((material) => {
+      const m = drafted.get(material.key);
+      const questions = toQuestions(m?.questions);
+      if (!m || !isMode(m.mode) || !questions || typeof m.keepDefault !== 'boolean') return material;
+      return { ...material, mode: m.mode, questions, keepDefault: m.keepDefault, pdfId: m.pdfId === null ? null : material.pdfId };
+    }),
+  };
+  return comparable(values) === comparable(current) ? null : values;
 }

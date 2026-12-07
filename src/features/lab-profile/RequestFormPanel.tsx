@@ -20,6 +20,7 @@ import {
   type FileRef,
   type LabProfile,
   type RequestFormAnswers,
+  type RequestFormMode,
   type SetRequestFormSettingsBody,
 } from '@/contract';
 import {
@@ -49,8 +50,9 @@ import { RequestFormFields } from '@/features/request-form/RequestFormFields';
 import { blankAnswers } from '@/features/request-form/answers';
 import { errorMessage } from '@/lib/forms';
 import { plural } from '@/lib/format';
-import { useSetRequestForm, useSetRequestFormSettings } from './hooks';
+import { useSetRequestFormSettings } from './hooks';
 import {
+  defaultQuestions,
   FIELD_TYPE_LABEL,
   materialSettingsDefaults,
   newQuestion,
@@ -64,10 +66,10 @@ import {
 } from './request-form';
 
 /**
- * The lab's test request forms: what buyers fill in with a booking. The standard form is used for
- * every material; a material can get a form of its own. Each offers the PDF (the default), an
- * online form built here like a Google Form, or both and the buyer picks one. One accordion item
- * per form keeps the page short.
+ * The lab's test request forms: what buyers fill in with a booking, one per material. Every material
+ * starts on the default form (the PDF, with the default questions ready for the online form); the
+ * lab edits each one: the PDF, an online form built here like a Google Form, or both and the buyer
+ * picks one. One accordion item per material keeps the page short.
  */
 export function RequestFormPanel({ profile }: { profile: LabProfile }) {
   // The lab's unsaved changes from an earlier visit come back first.
@@ -90,21 +92,19 @@ function RequestFormEditor({ profile, draft }: { profile: LabProfile; draft: Dra
   const save = useSetRequestFormSettings();
   // Read once: later saves of the draft must not refill the form.
   const [restored, setRestored] = useState(() => {
-    const found = draft ? restoreSettingsDraft(profile, draft.data) : null;
-    return found && draft ? { ...found, savedAt: draft.updatedAt } : null;
+    const values = draft ? restoreSettingsDraft(profile, draft.data) : null;
+    return values && draft ? { values, savedAt: draft.updatedAt } : null;
   });
-  // Saved again unchanged, the default questions stay the default (and follow future updates to it).
-  const [keepDefault, setKeepDefault] = useState(restored?.keepDefault ?? profile.requestFormIsDefault);
-  const resolver = useMemo(() => requestFormSettingsResolver(() => keepDefault), [keepDefault]);
+  const resolver = useMemo(() => requestFormSettingsResolver(), []);
   const form = useForm<RequestFormSettingsValues, unknown, SetRequestFormSettingsBody>({
     resolver,
     defaultValues: requestFormSettingsDefaults(profile),
   });
   const { control, handleSubmit, reset, getValues, setValue, formState } = form;
-  const mode = useWatch({ control, name: 'mode' });
   const materials = useWatch({ control, name: 'materials' });
-  // One form open at a time: the standard one, or a material's (by key).
-  const [open, setOpen] = useState<string | null>('standard');
+  // One material's form open at a time, by key; the first until the lab picks one.
+  const [picked, setOpen] = useState<string | null>();
+  const open = picked === undefined ? (materials[0]?.key ?? null) : picked;
   const toggle = (key: string) => setOpen(open === key ? null : key);
 
   // Auto-save the builder as a draft; buyers keep seeing the saved forms until Save.
@@ -112,7 +112,7 @@ function RequestFormEditor({ profile, draft }: { profile: LabProfile; draft: Dra
   const autoSave = useAutoSave({
     kind: 'request_form_settings',
     scopeId: profile.id,
-    data: toSettingsDraftData(allValues, keepDefault),
+    data: toSettingsDraftData(allValues),
     enabled: !save.isPending,
   });
   const { rebase } = autoSave;
@@ -124,32 +124,31 @@ function RequestFormEditor({ profile, draft }: { profile: LabProfile; draft: Dra
   useEffect(() => {
     if (!initialDraft) return;
     reset(initialDraft.values, { keepDefaultValues: true });
-    rebase(toSettingsDraftData(initialDraft.values, initialDraft.keepDefault));
+    rebase(toSettingsDraftData(initialDraft.values));
   }, [initialDraft, reset, rebase]);
 
   // A test on a new material adds that material here, without touching unsaved changes.
   useEffect(() => {
     const have = new Set(getValues('materials').map((material) => material.key));
     const added = profile.materials.filter((material) => !have.has(material.key));
-    if (added.length > 0) {
-      setValue('materials', [...getValues('materials'), ...added.map((material) => materialSettingsDefaults(profile, material))]);
-    }
+    if (added.length > 0) setValue('materials', [...getValues('materials'), ...added.map(materialSettingsDefaults)]);
   }, [profile, getValues, setValue]);
 
   /** The form shows `next` as saved: no draft, nothing to send. */
   const settle = (next: LabProfile) => {
     const values = requestFormSettingsDefaults(next);
     reset(values);
-    setKeepDefault(next.requestFormIsDefault);
-    rebase(toSettingsDraftData(values, next.requestFormIsDefault));
+    rebase(toSettingsDraftData(values));
     setRestored(null);
   };
 
   const submit = handleSubmit(
     (body) => {
-      // New PDFs of materials with a form of their own, uploaded as the settings are saved.
+      // New PDFs, uploaded as the settings are saved; a material that takes no PDF needs none.
       const pdfs = Object.fromEntries(
-        getValues('materials').flatMap((material) => (material.custom && material.pdfFile ? [[material.name, material.pdfFile]] : [])),
+        getValues('materials').flatMap((material) =>
+          material.pdfFile && material.mode !== 'form' ? [[material.name, material.pdfFile]] : [],
+        ),
       );
       save.mutate(
         { body, pdfs },
@@ -157,36 +156,22 @@ function RequestFormEditor({ profile, draft }: { profile: LabProfile; draft: Dra
           onSuccess: (next) => {
             forgetDraft();
             settle(next);
-            toast('Request form settings saved');
+            toast('Request forms saved');
           },
         },
       );
     },
     (invalid) => {
-      // Open the form with the first problem, so the lab sees it.
-      if (invalid.questions) return setOpen('standard');
+      // Open the material with the first problem, so the lab sees it.
       const forms = (invalid.materials ?? []) as unknown as readonly unknown[];
       const first = Array.from(forms).findIndex(Boolean);
       if (first >= 0) setOpen(getValues(`materials.${first}.key`));
     },
   );
 
-  const restoreDefault = () =>
-    save.mutate(
-      { body: { mode: form.getValues('mode'), fields: null } },
-      {
-        onSuccess: (next) => {
-          forgetDraft();
-          settle(next);
-          toast('Back to the default questions');
-        },
-      },
-    );
-
   const discardDraft = () => discard.mutate(undefined, { onSuccess: () => settle(profile) });
 
   const busy = save.isPending;
-  const ownForms = materials.filter((material) => material.custom).length;
   return (
     <Panel>
       <PanelHeader>
@@ -195,113 +180,71 @@ function RequestFormEditor({ profile, draft }: { profile: LabProfile; draft: Dra
       <PanelBody className="grid gap-[18px]">
         {restored ? (
           <RestoredDraftBanner savedAt={restored.savedAt} onDiscard={discardDraft} discarding={discard.isPending}>
-            Buyers still see the saved form until you save.
+            Buyers still see the saved forms until you save.
           </RestoredDraftBanner>
         ) : null}
-        <form onSubmit={submit} noValidate className="grid gap-[12px]">
+        {materials.length === 0 ? (
           <p className="text-[14px] text-muted">
-            Buyers fill in a request form for each material they send. The standard form is used for every material;
-            give a material a form of its own when it needs different questions or its own PDF.
+            Buyers fill in a request form for each material they send. Add your tests first: each material you test
+            gets its own form here, ready to edit.
           </p>
-          <AccordionItem
-            title="Standard form"
-            sub={
-              materials.length === 0
-                ? 'Used for every material'
-                : `Used for ${plural(materials.length - ownForms, 'material')} of ${materials.length}`
-            }
-            aside={<Chip>{MODE_LABEL[mode]}</Chip>}
-            open={open === 'standard'}
-            onToggle={() => toggle('standard')}
-          >
-            <div className="grid gap-[18px]">
-              <Field label="Buyers fill in" hint="With both, each buyer chooses the PDF or the online form.">
-                <Controller
-                  control={control}
-                  name="mode"
-                  render={({ field }) => (
-                    <SegmentedControl options={REQUEST_FORM_MODE_CHOICE} value={field.value} onChange={field.onChange} />
-                  )}
-                />
-              </Field>
-              {mode !== 'form' && !profile.requestForm ? (
-                <Banner tone="warn" flush>
-                  Upload your PDF below, or buyers will not be offered one.
-                </Banner>
-              ) : null}
-              {mode !== 'pdf' ? (
-                <QuestionsEditor
-                  base="questions"
-                  control={control}
-                  register={form.register}
-                  disabled={busy}
-                  isDefault={keepDefault}
-                  onEdit={() => setKeepDefault(false)}
-                  onRestoreDefault={profile.requestFormIsDefault ? undefined : restoreDefault}
-                />
-              ) : null}
-              {mode !== 'form' ? <PdfTemplate profile={profile} /> : null}
+        ) : (
+          <form onSubmit={submit} noValidate className="grid gap-[12px]">
+            <p className="text-[14px] text-muted">
+              Buyers fill in a request form for each material they send. Each material starts with the default form;
+              change its questions or upload its PDF as it needs.
+            </p>
+            {materials.map((material, index) => {
+              const saved = profile.materials.find((m) => m.key === material.key);
+              return (
+                <AccordionItem
+                  key={material.key}
+                  title={material.name}
+                  sub={saved && saved.testCount > 0 ? plural(saved.testCount, 'test') : 'No active tests'}
+                  aside={<Chip tone={material.mode === 'pdf' ? undefined : 'info'}>{MODE_LABEL[material.mode]}</Chip>}
+                  open={open === material.key}
+                  onToggle={() => toggle(material.key)}
+                >
+                  <MaterialEditor
+                    index={index}
+                    control={control}
+                    register={form.register}
+                    setValue={setValue}
+                    disabled={busy}
+                    errors={formState.errors}
+                    savedPdf={saved?.form.requestForm ?? null}
+                  />
+                </AccordionItem>
+              );
+            })}
+            <FormError className="mt-0">
+              {formState.errors.root?.message ?? (save.isError ? errorMessage(save.error) : null)}
+            </FormError>
+            <div className="mt-[6px]">
+              <Button variant="primary" type="submit" disabled={busy || !formState.isDirty}>
+                {busy ? 'Saving…' : 'Save form settings'}
+              </Button>
             </div>
-          </AccordionItem>
-          {materials.map((material, index) => {
-            const saved = profile.materials.find((m) => m.key === material.key);
-            return (
-              <AccordionItem
-                key={material.key}
-                title={material.name}
-                sub={saved && saved.testCount > 0 ? plural(saved.testCount, 'test') : 'No active tests'}
-                aside={
-                  material.custom ? <Chip tone="info">Own form · {MODE_LABEL[material.mode]}</Chip> : <Chip>Standard form</Chip>
-                }
-                open={open === material.key}
-                onToggle={() => toggle(material.key)}
-              >
-                <MaterialEditor
-                  index={index}
-                  control={control}
-                  register={form.register}
-                  setValue={setValue}
-                  disabled={busy}
-                  errors={formState.errors}
-                  savedPdf={saved?.custom?.requestForm ?? null}
-                  standardPdf={profile.requestForm !== null}
-                  onSwitchOn={() => {
-                    // A material that had no form of its own starts from the standard one.
-                    if (saved?.custom) return;
-                    setValue(`materials.${index}.mode`, getValues('mode'));
-                    setValue(`materials.${index}.questions`, getValues('questions'));
-                  }}
-                />
-              </AccordionItem>
-            );
-          })}
-          <FormError className="mt-0">
-            {formState.errors.root?.message ?? (save.isError ? errorMessage(save.error) : null)}
-          </FormError>
-          <div className="mt-[6px]">
-            <Button variant="primary" type="submit" disabled={busy || !formState.isDirty}>
-              {busy ? 'Saving…' : 'Save form settings'}
-            </Button>
-          </div>
-          <div className="grid gap-1">
-            <p className="text-[13px] text-muted">Changes are kept as a draft until you save. Buyers see the saved forms.</p>
-            <DraftStatus status={autoSave.status} savedAt={autoSave.savedAt} />
-          </div>
-        </form>
+            <div className="grid gap-1">
+              <p className="text-[13px] text-muted">Changes are kept as a draft until you save. Buyers see the saved forms.</p>
+              <DraftStatus status={autoSave.status} savedAt={autoSave.savedAt} />
+            </div>
+          </form>
+        )}
       </PanelBody>
     </Panel>
   );
 }
 
-const MODE_LABEL: Record<RequestFormSettingsValues['mode'], string> = Object.fromEntries(
+const MODE_LABEL: Record<RequestFormMode, string> = Object.fromEntries(
   REQUEST_FORM_MODE_CHOICE.map((choice) => [choice.value, choice.label]),
-) as Record<RequestFormSettingsValues['mode'], string>;
+) as Record<RequestFormMode, string>;
 
 type Settings = Control<RequestFormSettingsValues, unknown, SetRequestFormSettingsBody>;
-/** Where a list of questions lives in the form: the standard form's, or a material's. */
-type QuestionsPath = 'questions' | `materials.${number}.questions`;
+/** Where a material's questions live in the form. */
+type QuestionsPath = `materials.${number}.questions`;
 
-/** A material's own form, switched on or off: its mode, questions and PDF. */
+/** A material's form: its mode, questions and PDF. */
 function MaterialEditor({
   index,
   control,
@@ -310,8 +253,6 @@ function MaterialEditor({
   disabled,
   errors,
   savedPdf,
-  standardPdf,
-  onSwitchOn,
 }: {
   index: number;
   control: Settings;
@@ -320,89 +261,77 @@ function MaterialEditor({
   disabled: boolean;
   errors: FieldErrors<RequestFormSettingsValues>;
   savedPdf: FileRef | null;
-  standardPdf: boolean;
-  onSwitchOn: () => void;
 }) {
-  const [custom, mode, pdfId] = useWatch({
+  const [mode, pdfId, keepDefault] = useWatch({
     control,
-    name: [`materials.${index}.custom`, `materials.${index}.mode`, `materials.${index}.pdfId`],
+    name: [`materials.${index}.mode`, `materials.${index}.pdfId`, `materials.${index}.keepDefault`],
   });
   const pdfFile = useWatch({ control, name: `materials.${index}.pdfFile` });
   const rootError = (get(errors, `materials.${index}.root`) as { message?: string } | undefined)?.message;
   const currentPdf = savedPdf && pdfId === savedPdf.id ? savedPdf : null;
+  const dirty = { shouldDirty: true };
   return (
     <div className="grid gap-[18px]">
-      <Controller
-        control={control}
-        name={`materials.${index}.custom`}
-        render={({ field }) => (
-          <Checkbox
-            checked={field.value}
-            disabled={disabled}
-            onChange={(event) => {
-              if (event.target.checked) onSwitchOn();
-              field.onChange(event.target.checked);
-            }}
+      <Field label="Buyers fill in" hint="With both, each buyer chooses the PDF or the online form.">
+        <Controller
+          control={control}
+          name={`materials.${index}.mode`}
+          render={({ field }) => <SegmentedControl options={REQUEST_FORM_MODE_CHOICE} value={field.value} onChange={field.onChange} />}
+        />
+      </Field>
+      {mode !== 'form' && !currentPdf && !pdfFile ? (
+        <Banner tone="warn" flush>
+          Upload the PDF for this material below, or buyers will not be offered one.
+        </Banner>
+      ) : null}
+      {mode !== 'pdf' ? (
+        <QuestionsEditor
+          base={`materials.${index}.questions`}
+          control={control}
+          register={register}
+          disabled={disabled}
+          isDefault={keepDefault}
+          onEdit={() => setValue(`materials.${index}.keepDefault`, false, dirty)}
+          onRestoreDefault={
+            keepDefault
+              ? undefined
+              : () => {
+                  setValue(`materials.${index}.questions`, defaultQuestions(), dirty);
+                  setValue(`materials.${index}.keepDefault`, true, dirty);
+                }
+          }
+        />
+      ) : null}
+      {mode !== 'form' ? (
+        <section className="grid gap-3">
+          <h4 className="text-[15px] font-semibold">PDF form</h4>
+          <p className="text-[14px] text-muted">
+            Your request form for this material as a PDF. Buyers download it while booking, fill it in and upload it.
+          </p>
+          {currentPdf ? (
+            <FileRow
+              file={currentPdf}
+              label="Current form"
+              actions={
+                <Button size="sm" variant="danger" disabled={disabled} onClick={() => setValue(`materials.${index}.pdfId`, null, dirty)}>
+                  Remove
+                </Button>
+              }
+            />
+          ) : null}
+          <Field
+            label={currentPdf ? 'Replace with' : 'PDF for this material'}
+            optional
+            hint={pdfFile ? 'Uploaded when you save the form settings.' : undefined}
           >
-            Use a form of its own for this material
-          </Checkbox>
-        )}
-      />
-      {!custom ? (
-        <p className="text-[14px] text-muted">Buyers of this material fill in your standard form.</p>
-      ) : (
-        <>
-          <Field label="Buyers fill in" hint="With both, each buyer chooses the PDF or the online form.">
             <Controller
               control={control}
-              name={`materials.${index}.mode`}
-              render={({ field }) => (
-                <SegmentedControl options={REQUEST_FORM_MODE_CHOICE} value={field.value} onChange={field.onChange} />
-              )}
+              name={`materials.${index}.pdfFile`}
+              render={({ field }) => <FileUpload value={field.value} onChange={field.onChange} disabled={disabled} />}
             />
           </Field>
-          {mode !== 'pdf' ? (
-            <QuestionsEditor base={`materials.${index}.questions`} control={control} register={register} disabled={disabled} />
-          ) : null}
-          {mode !== 'form' ? (
-            <section className="grid gap-3">
-              <h4 className="text-[15px] font-semibold">PDF form</h4>
-              <p className="text-[14px] text-muted">
-                {standardPdf
-                  ? 'Without a PDF of its own, buyers of this material get your standard PDF.'
-                  : 'Upload a PDF for this material, or buyers will not be offered one.'}
-              </p>
-              {currentPdf ? (
-                <FileRow
-                  file={currentPdf}
-                  label="Current form"
-                  actions={
-                    <Button
-                      size="sm"
-                      variant="danger"
-                      disabled={disabled}
-                      onClick={() => setValue(`materials.${index}.pdfId`, null, { shouldDirty: true })}
-                    >
-                      Remove
-                    </Button>
-                  }
-                />
-              ) : null}
-              <Field
-                label={currentPdf ? 'Replace with' : 'PDF for this material'}
-                optional
-                hint={pdfFile ? 'Uploaded when you save the form settings.' : undefined}
-              >
-                <Controller
-                  control={control}
-                  name={`materials.${index}.pdfFile`}
-                  render={({ field }) => <FileUpload value={field.value} onChange={field.onChange} disabled={disabled} />}
-                />
-              </Field>
-            </section>
-          ) : null}
-        </>
-      )}
+        </section>
+      ) : null}
       <FormError className="mt-0">{rootError ?? null}</FormError>
     </div>
   );
@@ -547,52 +476,5 @@ function QuestionCard({
         </Button>
       </div>
     </FieldGrid>
-  );
-}
-
-/** The lab's own test request PDF: buyers download it, fill it in and upload it with a booking. */
-function PdfTemplate({ profile }: { profile: LabProfile }) {
-  const { toast } = useToast();
-  const setRequestForm = useSetRequestForm();
-  const [file, setFile] = useState<File | null>(null);
-  const current = profile.requestForm;
-  const busy = setRequestForm.isPending;
-
-  const save = (next: File | null) =>
-    setRequestForm.mutate(next, {
-      onSuccess: () => {
-        setFile(null);
-        toast(next ? 'Request form saved' : 'Request form removed');
-      },
-    });
-
-  return (
-    <section className="grid gap-3">
-      <h4 className="text-[15px] font-semibold">PDF form</h4>
-      <p className="text-[14px] text-muted">
-        Your own request form as a PDF. Buyers download it while booking, fill it in and upload it. Used for every
-        material without a PDF of its own.
-      </p>
-      {current ? (
-        <FileRow
-          file={current}
-          label="Current form"
-          actions={
-            <Button size="sm" variant="danger" disabled={busy} onClick={() => save(null)}>
-              Remove
-            </Button>
-          }
-        />
-      ) : null}
-      <FileUpload value={file} onChange={setFile} disabled={busy} />
-      {file ? (
-        <div>
-          <Button variant="primary" disabled={busy} onClick={() => save(file)}>
-            {busy ? 'Uploading…' : current ? 'Replace the current form' : 'Save as request form'}
-          </Button>
-        </div>
-      ) : null}
-      <FormError className="mt-0">{setRequestForm.isError ? errorMessage(setRequestForm.error) : null}</FormError>
-    </section>
   );
 }

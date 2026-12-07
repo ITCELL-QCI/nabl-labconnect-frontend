@@ -118,10 +118,12 @@ export async function setUpLabProfile(page: Page, lab: Lab): Promise<void> {
 
   await chooseFile(
     page,
-    panel(page, 'Test request form').getByRole('button', { name: /Choose file/i }).last(),
+    panel(page, 'Test request form').getByRole('button', { name: /PDF for this material/ }),
     pdf('request-form.pdf', `Request form of ${lab.name}`),
   );
-  await page.getByRole('button', { name: 'Save as request form' }).click();
+  // The material's form is open: the PDF goes up with the settings.
+  await page.getByRole('button', { name: 'Save form settings' }).click();
+  await expect(page.getByText('Request forms saved')).toBeVisible();
   await expect(panel(page, 'Test request form').getByText('Current form')).toBeVisible();
 
   for (const day of ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']) {

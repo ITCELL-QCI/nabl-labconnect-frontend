@@ -31,11 +31,15 @@ export const bookabilityIssueSchema = z.enum(BOOKABILITY_ISSUES);
 
 /* ---------- profile ---------- */
 
-/** A material's own request form, used in place of the standard one. */
+/** A material's request form: what its buyers fill in with a booking. */
 export const materialRequestFormSchema = z.object({
+  /** The PDF, the online form, or either one. `pdf` until the lab changes it. */
   mode: requestFormModeSchema,
+  /** The online form's questions: the default set until the lab saves its own. */
   fields: requestFormFieldsSchema,
-  /** The material's own PDF. `null`: buyers get the standard PDF (`LabProfile.requestForm`). */
+  /** True while the material uses the default questions. */
+  isDefault: z.boolean(),
+  /** The material's PDF that buyers download, fill and upload; `null` when it has none. */
   requestForm: fileRefSchema.nullable(),
 });
 export type MaterialRequestForm = z.infer<typeof materialRequestFormSchema>;
@@ -45,14 +49,13 @@ export const labMaterialSchema = z.object({
   /** `materialKey(name)`. */
   key: z.string(),
   name: z.string(),
-  /** Active tests on this material; 0 when only its own form is left. */
+  /** Active tests on this material; 0 when only its saved form is left. */
   testCount: z.int().min(0),
-  /** `null`: the material uses the standard form. */
-  custom: materialRequestFormSchema.nullable(),
+  form: materialRequestFormSchema,
 });
 export type LabMaterial = z.infer<typeof labMaterialSchema>;
 
-/** `GET /lab/profile` response; also returned by `PATCH /lab/profile`, `PUT /lab/request-form` and `PUT /lab/request-form/settings`. */
+/** `GET /lab/profile` response; also returned by `PATCH /lab/profile` and `PUT /lab/request-form/settings`. */
 export const labProfileSchema = z.object({
   id: idSchema,
   name: z.string(),
@@ -68,17 +71,10 @@ export const labProfileSchema = z.object({
   /** Free text shown to buyers and printed on sample slips, e.g. "Mon to Sat, 9:30 am to 6 pm". */
   receivingHours: z.string(),
   acceptingBookings: z.boolean(),
-  /** The lab's test request PDF that buyers download, fill and upload. One per lab. */
-  requestForm: fileRefSchema.nullable(),
-  /** What buyers fill in with a booking: the PDF, the online form, or either one. */
-  requestFormMode: requestFormModeSchema,
-  /** The online form's questions. The default set until the lab saves its own. */
-  requestFormFields: requestFormFieldsSchema,
-  /** True while the lab uses the default questions. */
-  requestFormIsDefault: z.boolean(),
   /**
-   * The materials of the lab's active tests, plus any that still have a form of their own, in the
-   * order the lab added them. The fields above are the standard form; a material's `custom` form replaces it.
+   * The materials of the lab's active tests, plus any with a saved form but no active test, in the
+   * order the lab added them. Each has its own request form; a new material starts on the default
+   * one (PDF, the default questions, no PDF uploaded).
    */
   materials: z.array(labMaterialSchema),
   ratingAvg: z.number().nullable(),
@@ -108,47 +104,36 @@ export const updateLabProfileBodySchema = z
   .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'Send at least one field' });
 export type UpdateLabProfileBody = z.infer<typeof updateLabProfileBodySchema>;
 
-/** `PUT /lab/request-form`. `fileId` is an upload of kind `request_form_template`; `null` removes the template. */
-export const setRequestFormBodySchema = z.object({
-  fileId: idSchema.nullable(),
-});
-export type SetRequestFormBody = z.infer<typeof setRequestFormBodySchema>;
-
 /**
- * A material's own form in `PUT /lab/request-form/settings`. `pdfFileId` is the material's PDF:
- * the current one's id keeps it, a new upload of kind `request_form_template` replaces it, and
- * `null` leaves the material on the standard PDF.
+ * One material's form in `PUT /lab/request-form/settings`. `fields: null` keeps (or goes back to)
+ * the default questions. `pdfFileId` is the material's PDF: the current one's id keeps it, a new
+ * upload of kind `request_form_template` replaces it, and `null` removes it. With `form` or `both`
+ * the form needs at least one question.
  */
 export const materialFormBodySchema = z
   .object({
     material: shortTextSchema,
     mode: requestFormModeSchema,
-    fields: requestFormFieldsSchema,
-    pdfFileId: idSchema.nullable(),
-  })
-  .refine((v) => v.mode === 'pdf' || v.fields.length > 0, { message: 'Add at least one question', path: ['fields'] });
-export type MaterialFormBody = z.infer<typeof materialFormBodySchema>;
-
-/**
- * `PUT /lab/request-form/settings`: the standard form (what buyers see and the online form's
- * questions) and, in `materials`, every material that has a form of its own. `fields: null` goes
- * back to the default questions. With `form` or `both` a form needs at least one question.
- * `materials` lists all of them: a material left out goes back to the standard form. Leave
- * `materials` out to keep the materials' forms as they are.
- */
-export const setRequestFormSettingsBodySchema = z
-  .object({
-    mode: requestFormModeSchema,
     fields: requestFormFieldsSchema.nullable(),
-    materials: z.array(materialFormBodySchema).max(MAX_MATERIAL_FORMS).optional(),
+    pdfFileId: idSchema.nullable(),
   })
   .refine((v) => v.mode === 'pdf' || v.fields === null || v.fields.length > 0, {
     message: 'Add at least one question',
     path: ['fields'],
+  });
+export type MaterialFormBody = z.infer<typeof materialFormBodySchema>;
+
+/**
+ * `PUT /lab/request-form/settings`: the request forms of the materials sent. A material left out
+ * keeps its form; one sent as the default form (`pdf`, `fields: null`, no PDF) goes back to it.
+ */
+export const setRequestFormSettingsBodySchema = z
+  .object({
+    materials: z.array(materialFormBodySchema).min(1).max(MAX_MATERIAL_FORMS),
   })
   .superRefine((v, ctx) => {
     const seen = new Set<string>();
-    v.materials?.forEach((m, i) => {
+    v.materials.forEach((m, i) => {
       const key = materialKey(m.material);
       if (seen.has(key)) ctx.addIssue({ code: 'custom', path: ['materials', i, 'material'], message: 'Each material once' });
       seen.add(key);
