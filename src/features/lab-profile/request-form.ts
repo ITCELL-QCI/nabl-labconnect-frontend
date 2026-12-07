@@ -1,5 +1,7 @@
 import type { FieldErrors, Resolver } from 'react-hook-form';
 import {
+  FORM_FIELD_TYPES,
+  REQUEST_FORM_MODES,
   isChoiceField,
   setRequestFormSettingsBodySchema,
   type FormField,
@@ -142,4 +144,47 @@ export function requestFormSettingsResolver(
       errors: errors as unknown as FieldErrors<RequestFormSettingsValues>,
     };
   };
+}
+
+/* ---------- auto-saved draft ---------- */
+
+/** What the builder's draft holds: the form as the lab left it, and whether it still counts as the standard form. */
+export function toSettingsDraftData(values: RequestFormSettingsValues, keepDefault: boolean): Record<string, unknown> {
+  return { mode: values.mode, questions: values.questions, keepDefault };
+}
+
+const isText = (value: unknown): value is string => typeof value === 'string';
+
+function toQuestion(value: unknown): QuestionValues | null {
+  if (typeof value !== 'object' || value === null) return null;
+  const q = value as Record<string, unknown>;
+  if (!isText(q.fieldId) || !isText(q.label) || !isText(q.help) || !isText(q.optionsText)) return null;
+  if (!(FORM_FIELD_TYPES as readonly unknown[]).includes(q.type) || typeof q.required !== 'boolean') return null;
+  return {
+    fieldId: q.fieldId,
+    label: q.label,
+    type: q.type as FormFieldType,
+    required: q.required,
+    help: q.help,
+    optionsText: q.optionsText,
+  };
+}
+
+/**
+ * The builder's state from a saved draft, or null when the draft is unusable or no different from
+ * what is saved for real. Questions that are not well formed are left out.
+ */
+export function restoreSettingsDraft(
+  profile: LabProfile,
+  data: unknown,
+): { values: RequestFormSettingsValues; keepDefault: boolean } | null {
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return null;
+  const saved = data as Record<string, unknown>;
+  if (!(REQUEST_FORM_MODES as readonly unknown[]).includes(saved.mode) || !Array.isArray(saved.questions)) return null;
+  const questions = saved.questions.map(toQuestion).filter((q): q is QuestionValues => q !== null);
+  const values: RequestFormSettingsValues = { mode: saved.mode as RequestFormMode, questions };
+  const keepDefault = saved.keepDefault === true && profile.requestFormIsDefault;
+  const current = requestFormSettingsDefaults(profile);
+  if (JSON.stringify(values) === JSON.stringify(current)) return null;
+  return { values, keepDefault };
 }

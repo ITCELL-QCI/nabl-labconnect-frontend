@@ -1,5 +1,7 @@
 import type { FieldError, FieldValues, Resolver } from 'react-hook-form';
 import {
+  DISPATCH_MODES,
+  HAZARD_CLASSES,
   cancelBookingBodySchema,
   counterBookingBodySchema,
   createBookingBodySchema,
@@ -163,6 +165,106 @@ export function toCreateBookingBody(
     testRequestFormFileId: extras.testRequestFormFileId ?? undefined,
     documentFileIds: [...(extras.documentFileIds ?? [])],
   };
+}
+
+/* ---------- auto-saved draft ---------- */
+
+/** Typed inputs a booking draft keeps. Files, the slot and its hold are never kept. */
+const DRAFT_TEXT_KEYS = ['itemName', 'grade', 'batchNo', 'sampleCount', 'qtyPerSample', 'notes'] as const;
+
+/** A question as the buyer saw it when answering; a change to any part means the answer no longer fits. */
+type QuestionPrint = Pick<FormField, 'label' | 'type' | 'required'> & { options: string[] };
+
+const printOf = (field: FormField): QuestionPrint => ({
+  label: field.label,
+  type: field.type,
+  required: field.required,
+  options: field.options ?? [],
+});
+
+/** Field by field: the draft comes back from `jsonb`, which does not keep the order of keys. */
+function samePrint(saved: unknown, current: QuestionPrint): boolean {
+  if (typeof saved !== 'object' || saved === null) return false;
+  const q = saved as Record<string, unknown>;
+  return (
+    q.label === current.label &&
+    q.type === current.type &&
+    q.required === current.required &&
+    Array.isArray(q.options) &&
+    q.options.length === current.options.length &&
+    q.options.every((option, i) => option === current.options[i])
+  );
+}
+
+const isBlankAnswer = (answer: unknown) =>
+  answer === undefined || (typeof answer === 'string' && answer.trim() === '') || (Array.isArray(answer) && answer.length === 0);
+
+/** What the booking form's draft holds: the typed inputs and each answer with its question. */
+export function toBookingDraftData(values: BookingFormValues, formFields: readonly FormField[] | null): Record<string, unknown> {
+  const answers: Record<string, { answer: string | string[]; question: QuestionPrint }> = {};
+  for (const field of formFields ?? []) {
+    const answer = values.requestFormAnswers[field.id];
+    if (answer !== undefined && !isBlankAnswer(answer)) answers[field.id] = { answer, question: printOf(field) };
+  }
+  return {
+    ...Object.fromEntries(DRAFT_TEXT_KEYS.map((key) => [key, values[key]])),
+    hazardClass: values.hazardClass,
+    dispatchMode: values.dispatchMode,
+    requestedDate: values.requestedDate,
+    requestFormMethod: values.requestFormMethod,
+    answers,
+  };
+}
+
+export interface RestoredBookingDraft {
+  values: BookingFormValues;
+  /** Questions the buyer had answered that the lab has changed or removed since; their answers are left out. */
+  changedQuestions: string[];
+}
+
+/**
+ * Fills the booking form from a saved draft. Only known inputs of the right type come back. Left out:
+ * an arrival date that is no longer after today, and any answer whose question the lab has changed
+ * (label, type, required or options) or removed since; that question starts empty again.
+ */
+export function restoreBookingDraft(
+  defaults: BookingFormValues,
+  data: unknown,
+  offer: RequestFormOffer,
+  today: string,
+): RestoredBookingDraft {
+  const values: BookingFormValues = { ...defaults, requestFormAnswers: { ...defaults.requestFormAnswers } };
+  const changedQuestions: string[] = [];
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return { values, changedQuestions };
+  const saved = data as Record<string, unknown>;
+
+  for (const key of DRAFT_TEXT_KEYS) {
+    if (typeof saved[key] === 'string') values[key] = saved[key];
+  }
+  if ((HAZARD_CLASSES as readonly unknown[]).includes(saved.hazardClass)) values.hazardClass = saved.hazardClass as HazardClass;
+  if ((DISPATCH_MODES as readonly unknown[]).includes(saved.dispatchMode)) values.dispatchMode = saved.dispatchMode as DispatchMode;
+  if (typeof saved.requestedDate === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(saved.requestedDate) && saved.requestedDate > today) {
+    values.requestedDate = saved.requestedDate;
+  }
+  if (saved.requestFormMethod === 'form' || saved.requestFormMethod === 'pdf') values.requestFormMethod = saved.requestFormMethod;
+
+  const answers = typeof saved.answers === 'object' && saved.answers !== null ? (saved.answers as Record<string, unknown>) : {};
+  const fields = new Map((offer.formFields ?? []).map((field) => [field.id, field]));
+  for (const [id, entry] of Object.entries(answers)) {
+    const { answer, question } = (entry ?? {}) as { answer?: unknown; question?: { label?: unknown } };
+    const field = fields.get(id);
+    const fits =
+      field !== undefined &&
+      samePrint(question, printOf(field)) &&
+      (typeof answer === 'string' || (Array.isArray(answer) && answer.every((a) => typeof a === 'string'))) &&
+      Object.keys(answerErrors([field], { [id]: answer as string | string[] })).length === 0;
+    if (fits) {
+      values.requestFormAnswers[id] = answer as string | string[];
+    } else {
+      changedQuestions.push(field?.label ?? (typeof question?.label === 'string' ? question.label : id));
+    }
+  }
+  return { values, changedQuestions };
 }
 
 /* ---------- reject ---------- */

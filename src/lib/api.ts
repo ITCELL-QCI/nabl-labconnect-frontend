@@ -96,6 +96,8 @@ export interface CallOptions {
   signal?: AbortSignal;
   /** Server only: the `Cookie` header of the incoming request, forwarded to the API. */
   cookie?: string;
+  /** Lets the request finish after the page is closed (small bodies only, as `fetch` allows). */
+  keepalive?: boolean;
 }
 
 /** The input may be left out when the route needs neither params, body nor file. */
@@ -168,6 +170,7 @@ async function send(route: RouteDef, input: LooseInput, options: CallOptions): P
       body,
       credentials: 'include',
       signal: options.signal,
+      keepalive: options.keepalive,
     });
   } catch (cause) {
     if (cause instanceof DOMException && cause.name === 'AbortError') throw cause;

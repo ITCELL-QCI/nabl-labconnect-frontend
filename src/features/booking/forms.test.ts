@@ -9,7 +9,9 @@ import {
   counterResolver,
   rejectResolver,
   requestFormMethodOf,
+  restoreBookingDraft,
   signedRupeesToPaise,
+  toBookingDraftData,
   toCreateBookingBody,
   type BookingFormValues,
 } from './forms';
@@ -123,6 +125,86 @@ describe('booking form', () => {
     it('starts every question empty', () => {
       expect(bookingDefaults('2026-12-04', both).requestFormAnswers).toEqual({ po: '', finish: [] });
     });
+  });
+});
+
+describe('booking draft', () => {
+  const fields: FormField[] = [
+    { id: 'po', label: 'PO number', type: 'short_text', required: true },
+    { id: 'cond', label: 'Condition', type: 'select', required: true, options: ['Good', 'Sealed'] },
+    { id: 'finish', label: 'Finish', type: 'checkboxes', required: false, options: ['Painted', 'Galvanised'] },
+  ];
+  const offer = { pdfOffered: true, formFields: fields };
+  const today = '2026-12-01';
+  const defaults = bookingDefaults('2026-12-04', offer);
+  const typed = {
+    ...defaults,
+    itemName: 'TMT bars',
+    batchNo: 'HT-1',
+    hazardClass: 'flammable' as const,
+    requestedDate: '2026-12-05',
+    slotId: SLOT,
+    requestForm: pdf,
+    documents: [pdf],
+    requestFormAnswers: { po: 'PO-7', cond: 'Sealed', finish: ['Painted'] },
+  };
+  const saved = () => JSON.parse(JSON.stringify(toBookingDraftData(typed, fields))) as unknown;
+
+  it('keeps what was typed and answered, never the files or the slot', () => {
+    const data = toBookingDraftData(typed, fields);
+    expect(data).toMatchObject({ itemName: 'TMT bars', batchNo: 'HT-1', hazardClass: 'flammable', requestedDate: '2026-12-05' });
+    expect(data).not.toHaveProperty('slotId');
+    expect(data).not.toHaveProperty('requestForm');
+    expect(data).not.toHaveProperty('documents');
+    expect(Object.keys(data.answers as object)).toEqual(['po', 'cond', 'finish']);
+  });
+
+  it('matches questions whatever the order of their keys (the API stores the draft as jsonb)', () => {
+    const reordered = JSON.parse(JSON.stringify(saved())) as { answers: Record<string, { question: Record<string, unknown> }> };
+    for (const entry of Object.values(reordered.answers)) {
+      const { label, type, required, options } = entry.question;
+      entry.question = { type, options, required, label };
+    }
+    expect(restoreBookingDraft(defaults, reordered, offer, today).changedQuestions).toEqual([]);
+  });
+
+  it('brings everything back while the lab’s form is unchanged', () => {
+    const { values, changedQuestions } = restoreBookingDraft(defaults, saved(), offer, today);
+    expect(changedQuestions).toEqual([]);
+    expect(values).toMatchObject({ itemName: 'TMT bars', batchNo: 'HT-1', hazardClass: 'flammable', requestedDate: '2026-12-05', slotId: '' });
+    expect(values.requestForm).toBeNull();
+    expect(values.requestFormAnswers).toEqual({ po: 'PO-7', cond: 'Sealed', finish: ['Painted'] });
+  });
+
+  it('leaves out each answer whose question the lab changed or removed since', () => {
+    const variants: [string, FormField[]][] = [
+      ['label', [{ ...fields[0]!, label: 'Order number' }, fields[1]!, fields[2]!]],
+      ['required', [{ ...fields[0]!, required: false }, fields[1]!, fields[2]!]],
+      ['type', [{ ...fields[0]!, type: 'long_text' }, fields[1]!, fields[2]!]],
+    ];
+    for (const [what, changed] of variants) {
+      const { values, changedQuestions } = restoreBookingDraft(defaults, saved(), { pdfOffered: true, formFields: changed }, today);
+      expect(changedQuestions, what).toHaveLength(1);
+      expect(values.requestFormAnswers.po, what).toBe('');
+      expect(values.requestFormAnswers.cond, what).toBe('Sealed');
+    }
+
+    const options = restoreBookingDraft(defaults, saved(), { pdfOffered: true, formFields: [fields[0]!, { ...fields[1]!, options: ['Good', 'Sealed', 'Wet'] }, fields[2]!] }, today);
+    expect(options.changedQuestions).toEqual(['Condition']);
+    expect(options.values.requestFormAnswers).toMatchObject({ po: 'PO-7', cond: '' });
+
+    const removed = restoreBookingDraft(defaults, saved(), { pdfOffered: true, formFields: [fields[0]!, fields[1]!] }, today);
+    expect(removed.changedQuestions).toEqual(['Finish']);
+    expect(removed.values.requestFormAnswers).toEqual({ po: 'PO-7', cond: 'Sealed', finish: [] });
+  });
+
+  it('drops an arrival date that has passed and ignores junk', () => {
+    expect(restoreBookingDraft(defaults, saved(), offer, '2026-12-05').values.requestedDate).toBe('2026-12-04');
+    for (const junk of [null, 'text', [1, 2], { itemName: 5, hazardClass: 'radioactive', answers: { po: 'bare' } }]) {
+      const { values } = restoreBookingDraft(defaults, junk, offer, today);
+      expect(values.itemName).toBe('');
+      expect(values.hazardClass).toBe('none');
+    }
   });
 });
 

@@ -1,6 +1,6 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   Controller,
   useFieldArray,
@@ -13,6 +13,7 @@ import {
 import {
   FORM_FIELD_TYPES,
   isChoiceField,
+  type Draft,
   type LabProfile,
   type RequestFormAnswers,
   type SetRequestFormSettingsBody,
@@ -27,6 +28,7 @@ import {
   FileUpload,
   FormError,
   Input,
+  Loading,
   Panel,
   PanelBody,
   PanelHeader,
@@ -35,6 +37,8 @@ import {
   Textarea,
   useToast,
 } from '@/components/ui';
+import { DraftStatus, RestoredDraftBanner } from '@/features/drafts/DraftNotices';
+import { useAutoSave, useDiscardDraft, useDraft, useForgetDraft } from '@/features/drafts/hooks';
 import { FileRow } from '@/features/files/FileRow';
 import { RequestFormFields } from '@/features/request-form/RequestFormFields';
 import { blankAnswers } from '@/features/request-form/answers';
@@ -46,7 +50,9 @@ import {
   REQUEST_FORM_MODE_CHOICE,
   requestFormSettingsDefaults,
   requestFormSettingsResolver,
+  restoreSettingsDraft,
   toFormField,
+  toSettingsDraftData,
   type RequestFormSettingsValues,
 } from './request-form';
 
@@ -55,10 +61,31 @@ import {
  * default), an online form built here like a Google Form, or both and the buyer picks one.
  */
 export function RequestFormPanel({ profile }: { profile: LabProfile }) {
+  // The lab's unsaved changes from an earlier visit come back first.
+  const draft = useDraft('request_form_settings', profile.id);
+  if (draft.isPending) {
+    return (
+      <Panel>
+        <PanelHeader>
+          <h2 className="flex-1">Test request form</h2>
+        </PanelHeader>
+        <Loading />
+      </Panel>
+    );
+  }
+  return <RequestFormEditor profile={profile} draft={draft.data ?? null} />;
+}
+
+function RequestFormEditor({ profile, draft }: { profile: LabProfile; draft: Draft | null }) {
   const { toast } = useToast();
   const save = useSetRequestFormSettings();
+  // Read once: later saves of the draft must not refill the form.
+  const [restored, setRestored] = useState(() => {
+    const found = draft ? restoreSettingsDraft(profile, draft.data) : null;
+    return found && draft ? { ...found, savedAt: draft.updatedAt } : null;
+  });
   // Saved again unchanged, the default questions stay the default (and follow future updates to it).
-  const [keepDefault, setKeepDefault] = useState(profile.requestFormIsDefault);
+  const [keepDefault, setKeepDefault] = useState(restored?.keepDefault ?? profile.requestFormIsDefault);
   const resolver = useMemo(() => requestFormSettingsResolver(() => keepDefault), [keepDefault]);
   const form = useForm<RequestFormSettingsValues, unknown, SetRequestFormSettingsBody>({
     resolver,
@@ -67,11 +94,40 @@ export function RequestFormPanel({ profile }: { profile: LabProfile }) {
   const { control, handleSubmit, reset, formState } = form;
   const mode = useWatch({ control, name: 'mode' });
 
+  // Auto-save the builder as a draft; buyers keep seeing the saved form until Save.
+  const allValues = useWatch({ control }) as RequestFormSettingsValues;
+  const autoSave = useAutoSave({
+    kind: 'request_form_settings',
+    scopeId: profile.id,
+    data: toSettingsDraftData(allValues, keepDefault),
+    enabled: !save.isPending,
+  });
+  const { rebase } = autoSave;
+  const forgetDraft = useForgetDraft('request_form_settings', profile.id);
+  const discard = useDiscardDraft('request_form_settings', profile.id);
+
+  // Fill the form from the draft once, against the saved settings, so Save stays enabled for it.
+  const [initialDraft] = useState(restored);
+  useEffect(() => {
+    if (!initialDraft) return;
+    reset(initialDraft.values, { keepDefaultValues: true });
+    rebase(toSettingsDraftData(initialDraft.values, initialDraft.keepDefault));
+  }, [initialDraft, reset, rebase]);
+
+  /** The form shows `next` as saved: no draft, nothing to send. */
+  const settle = (next: LabProfile) => {
+    const values = requestFormSettingsDefaults(next);
+    reset(values);
+    setKeepDefault(next.requestFormIsDefault);
+    rebase(toSettingsDraftData(values, next.requestFormIsDefault));
+    setRestored(null);
+  };
+
   const submit = handleSubmit((body) =>
     save.mutate(body, {
       onSuccess: (next) => {
-        reset(requestFormSettingsDefaults(next));
-        setKeepDefault(next.requestFormIsDefault);
+        forgetDraft();
+        settle(next);
         toast('Request form settings saved');
       },
     }),
@@ -82,12 +138,14 @@ export function RequestFormPanel({ profile }: { profile: LabProfile }) {
       { mode: form.getValues('mode'), fields: null },
       {
         onSuccess: (next) => {
-          reset(requestFormSettingsDefaults(next));
-          setKeepDefault(true);
+          forgetDraft();
+          settle(next);
           toast('Back to the standard form');
         },
       },
     );
+
+  const discardDraft = () => discard.mutate(undefined, { onSuccess: () => settle(profile) });
 
   const busy = save.isPending;
   return (
@@ -96,6 +154,11 @@ export function RequestFormPanel({ profile }: { profile: LabProfile }) {
         <h2 className="flex-1">Test request form</h2>
       </PanelHeader>
       <PanelBody className="grid gap-[18px]">
+        {restored ? (
+          <RestoredDraftBanner savedAt={restored.savedAt} onDiscard={discardDraft} discarding={discard.isPending}>
+            Buyers still see the saved form until you save.
+          </RestoredDraftBanner>
+        ) : null}
         <form onSubmit={submit} noValidate className="grid gap-[18px]">
           <Field label="Buyers fill in" hint="With both, each buyer chooses the PDF or the online form.">
             <Controller
@@ -128,6 +191,10 @@ export function RequestFormPanel({ profile }: { profile: LabProfile }) {
             <Button variant="primary" type="submit" disabled={busy || !formState.isDirty}>
               {busy ? 'Saving…' : 'Save form settings'}
             </Button>
+          </div>
+          <div className="grid gap-1">
+            <p className="text-[13px] text-muted">Changes are kept as a draft until you save. Buyers see the saved form.</p>
+            <DraftStatus status={autoSave.status} savedAt={autoSave.savedAt} />
           </div>
         </form>
         {mode !== 'form' ? <PdfTemplate profile={profile} /> : null}

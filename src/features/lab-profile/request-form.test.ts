@@ -1,9 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_REQUEST_FORM_FIELDS } from '@/contract';
+import { DEFAULT_REQUEST_FORM_FIELDS, type LabProfile } from '@/contract';
 import { messageAt as message, resolve } from '@/lib/form-testing';
 import {
   newQuestion,
   requestFormSettingsResolver,
+  restoreSettingsDraft,
+  toSettingsDraftData,
   toFormField,
   toQuestionValues,
   type QuestionValues,
@@ -55,5 +57,31 @@ describe('request form builder', () => {
 
     const empty = await resolve(resolver, { mode: 'form' as const, questions: [] });
     expect(message(empty.errors, 'root')).toBe('Add at least one question');
+  });
+});
+
+describe('builder draft', () => {
+  const profile = {
+    requestFormMode: 'pdf',
+    requestFormFields: DEFAULT_REQUEST_FORM_FIELDS,
+    requestFormIsDefault: true,
+  } as LabProfile;
+  const saved = (values: RequestFormSettingsValues, keepDefault: boolean) =>
+    JSON.parse(JSON.stringify(toSettingsDraftData(values, keepDefault))) as unknown;
+
+  it('restores the questions and the mode the lab left', () => {
+    const values: RequestFormSettingsValues = { mode: 'both', questions: [question(), question({ fieldId: 'q2', type: 'radio', optionsText: 'A\nB' })] };
+    expect(restoreSettingsDraft(profile, saved(values, false))).toEqual({ values, keepDefault: false });
+  });
+
+  it('ignores a draft that matches the saved settings, or is not a draft at all', () => {
+    const same = { mode: 'pdf' as const, questions: DEFAULT_REQUEST_FORM_FIELDS.map(toQuestionValues) };
+    expect(restoreSettingsDraft(profile, saved(same, true))).toBeNull();
+    for (const junk of [null, [], { mode: 'web', questions: [] }, { mode: 'form' }]) expect(restoreSettingsDraft(profile, junk)).toBeNull();
+  });
+
+  it('drops questions that are not well formed', () => {
+    const draft = { mode: 'form', questions: [question(), { fieldId: 'x', label: 'X', type: 'slider' }], keepDefault: false };
+    expect(restoreSettingsDraft(profile, draft)?.values.questions).toEqual([question()]);
   });
 });

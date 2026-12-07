@@ -7,6 +7,7 @@ import {
   DISPATCH_MODES,
   HAZARD_CLASSES,
   MAX_SAMPLES_PER_BOOKING,
+  type Draft,
   type LabDetail,
   type PublicTest,
   type SlotHold,
@@ -36,6 +37,8 @@ import {
   TwoColumn,
   useToast,
 } from '@/components/ui';
+import { DraftStatus, RestoredDraftBanner } from '@/features/drafts/DraftNotices';
+import { useAutoSave, useDiscardDraft, useDraft, useForgetDraft } from '@/features/drafts/hooks';
 import { FileRow } from '@/features/files/FileRow';
 import { useLabDetail, useLabSlotAvailability } from '@/features/search/hooks';
 import { labHref, parseTestIds, selectedTests } from '@/features/search/lab';
@@ -52,6 +55,8 @@ import {
   bookingResolver,
   requestFormFieldPaths,
   requestFormMethodOf,
+  restoreBookingDraft,
+  toBookingDraftData,
   type BookingFormValues,
   type RequestFormOffer,
 } from './forms';
@@ -125,13 +130,25 @@ function EstimatePanel({ lines, sampleCount, children }: {
   );
 }
 
-function BookingForm({ lab, lines }: { lab: LabDetail; lines: readonly PublicTest[] }) {
+/** Loads the buyer's auto-saved draft for this lab first, so the form opens already filled in. */
+function BookingFormWithDraft({ lab, lines }: { lab: LabDetail; lines: readonly PublicTest[] }) {
+  const draft = useDraft('booking_request', lab.id);
+  // Without the draft (still loading, or the API failed) the form waits, then opens empty.
+  if (draft.isPending) return <Loading />;
+  return <BookingForm lab={lab} lines={lines} draft={draft.data ?? null} />;
+}
+
+function BookingForm({ lab, lines, draft }: { lab: LabDetail; lines: readonly PublicTest[]; draft: Draft | null }) {
   const router = useRouter();
   const { toast } = useToast();
   const today = todayInKolkata();
   const offer = useMemo<RequestFormOffer>(
     () => ({ pdfOffered: lab.requestForm !== null, formFields: lab.onlineForm?.fields ?? null }),
     [lab.requestForm, lab.onlineForm],
+  );
+  // Read once: later saves of the draft must not refill the form.
+  const [restored, setRestored] = useState(() =>
+    draft ? { ...restoreBookingDraft(bookingDefaults(addDays(today, 3), offer), draft.data, offer, today), savedAt: draft.updatedAt } : null,
   );
   const resolver = useMemo(
     () =>
@@ -150,14 +167,16 @@ function BookingForm({ lab, lines }: { lab: LabDetail; lines: readonly PublicTes
     setError,
     setValue,
     getValues,
+    reset,
     formState: { errors },
-  } = useForm({ resolver, defaultValues: bookingDefaults(addDays(today, 3), offer) });
+  } = useForm({ resolver, defaultValues: restored?.values ?? bookingDefaults(addDays(today, 3), offer) });
 
   const [hold, setHold] = useState<SlotHold | null>(null);
   const [holdLapsed, setHoldLapsed] = useState(false);
   const [slotError, setSlotError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const holdSlot = useSlotHold();
+  const forgetDraft = useForgetDraft('booking_request', lab.id);
   const create = useCreateBooking();
 
   const [date, slotId, sampleCount, batchNo, chosenMethod] = useWatch({
@@ -218,6 +237,7 @@ function BookingForm({ lab, lines }: { lab: LabDetail; lines: readonly PublicTes
       { draft, slotHoldId: hold?.holdId ?? null, requestForm: method === 'pdf' ? requestForm : null, documents },
       {
         onSuccess: (created) => {
+          forgetDraft();
           toast(
             created.duplicateBatch
               ? `Request sent to ${lab.name}. Batch ${created.batchNo} also has an active booking with this lab (${created.duplicateBatch.code}).`
@@ -245,8 +265,37 @@ function BookingForm({ lab, lines }: { lab: LabDetail; lines: readonly PublicTes
   const slots = availability.data?.slots ?? [];
   const busy = create.isPending;
 
+  // Auto-save everything typed so far; stops once the request is being sent.
+  const allValues = useWatch({ control }) as BookingFormValues;
+  const autoSave = useAutoSave({
+    kind: 'booking_request',
+    scopeId: lab.id,
+    data: toBookingDraftData(allValues, offer.formFields),
+    enabled: !create.isPending && !create.isSuccess,
+  });
+  const discard = useDiscardDraft('booking_request', lab.id);
+  const discardDraft = () =>
+    discard.mutate(undefined, {
+      onSuccess: () => {
+        const empty = bookingDefaults(addDays(today, 3), offer);
+        dropSlot();
+        reset(empty);
+        autoSave.rebase(toBookingDraftData(empty, offer.formFields));
+        setRestored(null);
+      },
+    });
+
   return (
     <form onSubmit={submit} noValidate>
+      {restored ? (
+        <div className="mb-[14px]">
+          <RestoredDraftBanner savedAt={restored.savedAt} onDiscard={discardDraft} discarding={discard.isPending}>
+            {restored.changedQuestions.length
+              ? `${lab.name} has changed ${plural(restored.changedQuestions.length, 'question')} you had answered since (${restored.changedQuestions.join(', ')}); please answer ${restored.changedQuestions.length === 1 ? 'it' : 'them'} again.`
+              : null}
+          </RestoredDraftBanner>
+        </div>
+      ) : null}
       <TwoColumn>
         <div>
           <Panel>
@@ -438,6 +487,9 @@ function BookingForm({ lab, lines }: { lab: LabDetail; lines: readonly PublicTes
           <Button variant="primary" type="submit" className="mt-[14px] w-full" disabled={busy || holdSlot.isPending}>
             {busy ? 'Sending…' : 'Send booking request'}
           </Button>
+          <div className="mt-2">
+            <DraftStatus status={autoSave.status} savedAt={autoSave.savedAt} />
+          </div>
         </EstimatePanel>
       </TwoColumn>
     </form>
@@ -484,7 +536,7 @@ export function BookTestView() {
             title="Book a test"
             sub={`${lab.data.name} gets your request and replies within its working hours. You pay only after the lab accepts.`}
           />
-          <BookingForm lab={lab.data} lines={lines} />
+          <BookingFormWithDraft lab={lab.data} lines={lines} />
         </>
       )}
     </>
