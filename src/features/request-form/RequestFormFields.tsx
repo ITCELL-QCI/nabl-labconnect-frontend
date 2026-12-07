@@ -25,7 +25,7 @@ export function RequestFormFields({ fields, value, onChange, errors = {}, disabl
         <Field
           key={field.id}
           label={field.label}
-          optional={!field.required}
+          required={field.required}
           hint={field.help || undefined}
           error={errors[field.id]}
           className={WIDE.has(field.type) ? 'col-span-full' : undefined}
@@ -84,7 +84,7 @@ function Answer({
       );
     case 'radio':
       return (
-        <div role="radiogroup" aria-label={field.label} className="grid gap-[8px]">
+        <div role="radiogroup" aria-label={field.label} aria-required={field.required || undefined} className="grid gap-[8px]">
           {field.options?.map((option) => (
             <label key={option} className="flex cursor-pointer items-center gap-[10px] text-[14px]">
               <input

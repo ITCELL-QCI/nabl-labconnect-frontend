@@ -7,6 +7,7 @@ interface FieldContextValue {
   id: string;
   describedBy?: string;
   invalid: boolean;
+  required?: boolean;
 }
 
 const FieldContext = createContext<FieldContextValue | null>(null);
@@ -18,6 +19,7 @@ export function useFieldControl(props: { id?: string; 'aria-describedby'?: strin
     id: props.id ?? field?.id,
     'aria-describedby': props['aria-describedby'] ?? field?.describedBy,
     'aria-invalid': (props['aria-invalid'] as boolean | undefined) ?? (field?.invalid ? true : undefined),
+    'aria-required': field?.required ? true : undefined,
   };
 }
 
@@ -32,13 +34,15 @@ export interface FieldProps {
   error?: ReactNode;
   /** Adds "(optional)" after the label. */
   optional?: boolean;
+  /** Adds a red asterisk after the label. */
+  required?: boolean;
   className?: string;
   /** One control: Input, Select, Textarea, SegmentedControl or FileUpload. */
   children: ReactNode;
 }
 
 /** Label, the control, an optional hint, and its error message. */
-export function Field({ label, hint, error, optional, className, children }: FieldProps) {
+export function Field({ label, hint, error, optional, required, className, children }: FieldProps) {
   const id = useId();
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
@@ -48,8 +52,14 @@ export function Field({ label, hint, error, optional, className, children }: Fie
       <label htmlFor={id} className="text-[13px] font-medium text-muted">
         {label}
         {optional ? <span className="font-normal"> (optional)</span> : null}
+        {required ? (
+          <span aria-hidden="true" className="text-bad">
+            {' '}
+            *
+          </span>
+        ) : null}
       </label>
-      <FieldContext.Provider value={{ id, describedBy, invalid: Boolean(error) }}>{children}</FieldContext.Provider>
+      <FieldContext.Provider value={{ id, describedBy, invalid: Boolean(error), required }}>{children}</FieldContext.Provider>
       {hint ? (
         <span id={hintId} className="text-[13px] text-muted">
           {hint}
