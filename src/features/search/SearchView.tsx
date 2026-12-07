@@ -6,12 +6,12 @@ import { CertChip, LabResultCard } from '@/components/lab';
 import {
   Button,
   ButtonLink,
+  Combobox,
   EmptyState,
   ErrorState,
   Field,
   FilterChip,
   Icon,
-  Input,
   Loading,
   PageHeader,
   Pager,
@@ -22,8 +22,17 @@ import {
 import { errorMessage } from '@/lib/forms';
 import { plural } from '@/lib/format';
 import { useSession } from '@/lib/session-context';
-import { useSearchLabs } from './hooks';
+import { useDebouncedValue } from '@/lib/useDebouncedValue';
+import { SEARCH_SUGGEST_MIN_LENGTH, type SearchSuggestion } from '@/contract';
+import { useSearchLabs, useSearchSuggestions } from './hooks';
 import { labHref } from './lab';
+import {
+  SUGGEST_DEBOUNCE_MS,
+  SUGGESTION_KIND_LABELS,
+  highlightParts,
+  suggestionMeta,
+  suggestionSearchText,
+} from './suggestions';
 import {
   EMPTY_SEARCH,
   SEARCH_PAGE_SIZE,
@@ -44,6 +53,75 @@ function choices(all: readonly string[] | undefined, current: string): string[] 
   return list.sort((a, b) => a.localeCompare(b));
 }
 
+/** `text` with the typed words in bold. */
+function Highlighted({ text, query }: { text: string; query: string }) {
+  return highlightParts(text, query).map((part, i) =>
+    part.match ? (
+      <strong key={i} className="font-semibold">
+        {part.text}
+      </strong>
+    ) : (
+      <span key={i}>{part.text}</span>
+    ),
+  );
+}
+
+/** One row of the suggestion list: the label with the typed words in bold, its kind, and labs or city. */
+function SuggestionRow({ suggestion, query }: { suggestion: SearchSuggestion; query: string }) {
+  return (
+    <span className="flex items-baseline justify-between gap-3">
+      <span className="min-w-0 font-normal">
+        <Highlighted text={suggestion.label} query={query} />
+        {suggestion.kind !== 'lab' && suggestion.detail ? (
+          <span className="text-muted">
+            {' · '}
+            <Highlighted text={suggestion.detail} query={query} />
+          </span>
+        ) : null}
+      </span>
+      <span className="shrink-0 text-[12px] text-muted">
+        {SUGGESTION_KIND_LABELS[suggestion.kind]}
+        {suggestionMeta(suggestion) ? ` · ${suggestionMeta(suggestion)}` : ''}
+      </span>
+    </span>
+  );
+}
+
+/**
+ * "What do you need tested?" with suggestions while typing (tests, products, standards, labs).
+ * Choosing a lab opens its page; choosing anything else searches for it at once. Enter without
+ * choosing searches for the text as typed.
+ */
+function SearchBox({ value, onChange, onSearch }: { value: string; onChange: (text: string) => void; onSearch: (q: string) => void }) {
+  const router = useRouter();
+  const typed = useDebouncedValue(value, SUGGEST_DEBOUNCE_MS);
+  const suggestions = useSearchSuggestions(typed);
+  const options = value.trim().length >= SEARCH_SUGGEST_MIN_LENGTH ? (suggestions.data?.suggestions ?? []) : [];
+  return (
+    <Combobox
+      name="q"
+      type="search"
+      maxLength={200}
+      placeholder="e.g. TMT tensile, IS 1786, lead in paint"
+      listLabel="Suggestions"
+      value={value}
+      onValueChange={onChange}
+      options={options}
+      optionKey={(s) => `${s.kind}:${s.labId ?? ''}:${s.label}:${s.detail ?? ''}`}
+      renderOption={(s) => <SuggestionRow suggestion={s} query={value} />}
+      onOptionSelect={(s) => {
+        if (s.kind === 'lab' && s.labId) {
+          router.push(labHref(s.labId));
+          return;
+        }
+        const q = suggestionSearchText(s);
+        onChange(q);
+        onSearch(q);
+      }}
+    />
+  );
+}
+
 function SearchForm({ state, go, cities, disciplines }: {
   state: SearchState;
   go: (next: SearchState) => void;
@@ -61,14 +139,7 @@ function SearchForm({ state, go, cities, disciplines }: {
     >
       <div className="grid grid-cols-[minmax(0,2.2fr)_repeat(3,minmax(0,1fr))_auto] items-end gap-[10px] max-[980px]:grid-cols-2">
         <Field label="What do you need tested?" className="max-[980px]:col-span-full">
-          <Input
-            name="q"
-            type="search"
-            maxLength={200}
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            placeholder="e.g. TMT tensile, IS 1786, lead in paint"
-          />
+          <SearchBox value={draft} onChange={setDraft} onSearch={(q) => go(withChange(state, { q }))} />
         </Field>
         <Field label="City">
           <Select name="city" value={state.city} onChange={(event) => go(withChange(state, { q: draft.trim(), city: event.target.value }))}>

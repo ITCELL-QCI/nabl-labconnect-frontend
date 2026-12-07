@@ -143,6 +143,8 @@ import {
   labSlotAvailabilityQuerySchema,
   labSlotAvailabilitySchema,
   searchLabsQuerySchema,
+  searchSuggestQuerySchema,
+  searchSuggestResponseSchema,
 } from './search';
 
 /** Every path below is served under this prefix. */
@@ -494,6 +496,16 @@ export const ROUTES = defineRoutes({
     access: 'public',
     query: searchLabsQuerySchema,
     response: labSearchResponseSchema,
+    status: 200,
+  },
+  searchSuggest: {
+    method: 'GET',
+    path: '/search/suggest',
+    area: 'search',
+    summary: 'Suggestions for the search box: tests, products, standards and labs',
+    access: 'public',
+    query: searchSuggestQuerySchema,
+    response: searchSuggestResponseSchema,
     status: 200,
   },
   labDetail: {

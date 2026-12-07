@@ -1,11 +1,12 @@
 'use client';
 
 import { keepPreviousData, useQuery } from '@tanstack/react-query';
-import type { RouteQueryInput } from '@/contract';
+import { SEARCH_SUGGEST_MIN_LENGTH, type RouteQueryInput } from '@/contract';
 import { callApi } from '@/lib/api';
 
 export const searchKeys = {
   labs: (query: RouteQueryInput<'searchLabs'>) => ['search', 'labs', query] as const,
+  suggest: (q: string) => ['search', 'suggest', q] as const,
   lab: (id: string) => ['labs', 'detail', id] as const,
   slotsOfLab: (id: string) => ['labs', 'slots', id] as const,
   slots: (id: string, date: string) => ['labs', 'slots', id, date] as const,
@@ -17,6 +18,23 @@ export function useSearchLabs(query: RouteQueryInput<'searchLabs'>) {
     queryKey: searchKeys.labs(query),
     queryFn: () => callApi('searchLabs', { query }),
     placeholderData: keepPreviousData,
+  });
+}
+
+/**
+ * Suggestions for the search box's text. Pass the debounced text. Nothing is asked for under
+ * `SEARCH_SUGGEST_MIN_LENGTH` characters; an answer that arrives after newer text is dropped (the
+ * request is aborted), and the previous list stays up while the next loads, so it does not flicker.
+ */
+export function useSearchSuggestions(text: string) {
+  const q = text.trim().toLowerCase();
+  return useQuery({
+    queryKey: searchKeys.suggest(q),
+    queryFn: ({ signal }) => callApi('searchSuggest', { query: { q } }, { signal }),
+    enabled: q.length >= SEARCH_SUGGEST_MIN_LENGTH,
+    placeholderData: keepPreviousData,
+    // What labs offer changes rarely; the same text in the next few minutes is answered from memory.
+    staleTime: 5 * 60_000,
   });
 }
 
