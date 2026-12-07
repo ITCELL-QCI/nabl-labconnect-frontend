@@ -111,6 +111,21 @@ async function createDatabase() {
   }
 }
 
+/**
+ * Empties the e2e Redis database so every run starts clean: the API's rate limits (5 sign-in codes
+ * per email in 15 minutes) would otherwise carry over, and a second run soon after would be refused.
+ */
+async function clearRedis() {
+  if (E2E.redisDb === '0') throw new Error('The e2e run must not use the dev Redis database 0.');
+  const Redis = createRequire(join(API_DIR, 'package.json'))('ioredis');
+  const redis = new (Redis.default ?? Redis)(`${E2E.redisUrl}/${E2E.redisDb}`);
+  try {
+    await redis.flushdb();
+  } finally {
+    redis.disconnect();
+  }
+}
+
 async function createBucket() {
   const response = await fetch(`${E2E.s3Endpoint}/${E2E.s3Bucket}`, { method: 'PUT' });
   if (!response.ok && response.status !== 409) throw new Error(`Could not create bucket ${E2E.s3Bucket}: ${response.status}`);
@@ -124,6 +139,7 @@ async function prepare() {
   const env = apiEnv();
   log(`database ${E2E.database}, Redis db ${E2E.redisDb}, bucket ${E2E.s3Bucket}`);
   await createDatabase();
+  await clearRedis();
   await createBucket();
   await run('pnpm', ['exec', 'prisma', 'migrate', 'deploy'], { cwd: API_DIR, env });
   await run('pnpm', ['exec', 'prisma', 'db', 'seed'], { cwd: API_DIR, env });
