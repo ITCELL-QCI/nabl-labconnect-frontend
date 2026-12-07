@@ -178,8 +178,28 @@ export async function findLabAndSelectTest(page: Page, lab: Lab): Promise<void> 
   await expect(page.getByRole('heading', { name: 'Book a test' })).toBeVisible();
 }
 
-/** On the booking form: sample details, a date and slot, the filled request form; sends the request. */
-export async function sendBookingRequest(page: Page, lab: Lab, id: string, sampleCount = 2): Promise<Booking> {
+/** Answers the default questions of a lab's online request form on the booking form. */
+export async function fillOnlineRequestForm(page: Page, id: string): Promise<void> {
+  await page.getByLabel('Customer / organisation name').fill(`Apex Auto ${id}`);
+  await page.getByLabel('Contact person').fill('Rohit Deshmukh');
+  await page.getByLabel('Phone').fill('9811000222');
+  await page.getByLabel('Sample description').fill('Two 600 mm pieces, heat number stamped');
+  await page.getByLabel('Sample condition').selectOption('Sealed');
+  await page.getByRole('radio', { name: 'Compliance' }).check();
+  await page.getByRole('radio', { name: 'Return to me' }).check();
+}
+
+/**
+ * On the booking form: sample details, a date and slot, and the lab's request form (the filled PDF,
+ * or the online form answered with `fillOnlineRequestForm`); sends the request.
+ */
+export async function sendBookingRequest(
+  page: Page,
+  lab: Lab,
+  id: string,
+  sampleCount = 2,
+  requestForm: 'pdf' | 'online' = 'pdf',
+): Promise<Booking> {
   const batch = `HT-${id}`;
   await page.getByLabel('Item name').fill('TMT bars, 16 mm');
   await page.getByLabel('Material grade').fill('Fe 550D');
@@ -192,7 +212,11 @@ export async function sendBookingRequest(page: Page, lab: Lab, id: string, sampl
   await expect(slot.locator('option:not([disabled])').nth(1)).toBeAttached();
   await slot.selectOption({ index: await firstEnabledOption(slot) });
   await expect(page.getByText(/held for you|Holding/i).first()).toBeVisible();
-  await chooseFile(page, page.getByRole('button', { name: 'Filled request form' }), pdf('filled-request.pdf', `Filled request ${id}`));
+  if (requestForm === 'online') {
+    await fillOnlineRequestForm(page, id);
+  } else {
+    await chooseFile(page, page.getByRole('button', { name: 'Filled request form' }), pdf('filled-request.pdf', `Filled request ${id}`));
+  }
   await page.getByRole('button', { name: 'Send booking request' }).click();
   await expect(page).toHaveURL(/\/bookings\/[0-9a-f-]{36}$/);
   const code = (await page.getByText(/LS-\d+/).first().textContent())!.match(/LS-\d+/)![0];

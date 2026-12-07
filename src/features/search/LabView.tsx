@@ -164,9 +164,14 @@ function LabPage({ lab, initialIds }: { lab: LabDetail; initialIds: readonly str
                 { label: 'Sample delivery', value: 'You send the sample: drop it in person or use your own courier.' },
                 {
                   label: 'Request form',
-                  value: lab.requestForm
-                    ? 'This lab has its own test request form. You download, fill and upload it while booking.'
-                    : 'No separate form needed.',
+                  value:
+                    lab.requestForm && lab.onlineForm
+                      ? 'Fill in the lab’s request form online while booking, or upload its PDF filled in.'
+                      : lab.onlineForm
+                        ? 'You fill in the lab’s request form online while booking.'
+                        : lab.requestForm
+                          ? 'This lab has its own test request form. You download, fill and upload it while booking.'
+                          : 'No separate form needed.',
                 },
               ]}
             />

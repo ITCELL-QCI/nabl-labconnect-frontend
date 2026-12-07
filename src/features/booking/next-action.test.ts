@@ -81,6 +81,7 @@ function detail(status: BookingStatus, role: Role, over: Partial<BookingDetail> 
     ],
     counter: null,
     testRequestForm: null,
+    requestFormResponses: null,
     documents: [],
     price: PRICE,
     payment: null,

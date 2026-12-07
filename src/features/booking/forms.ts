@@ -6,9 +6,12 @@ import {
   rejectBookingBodySchema,
   type CreateBookingBody,
   type DispatchMode,
+  type FormField,
   type HazardClass,
   type RejectReason,
+  type RequestFormAnswers,
 } from '@/contract';
+import { answerErrors, blankAnswers } from '@/features/request-form/answers';
 import { contractResolver, numberOrUndefined, textOrNull } from '@/lib/forms';
 
 /* ---------- book a test ---------- */
@@ -25,8 +28,12 @@ export interface BookingFormValues {
   requestedDate: string;
   slotId: string;
   notes: string;
+  /** How the buyer sends the lab's request form, when the lab offers both. */
+  requestFormMethod: RequestFormMethod;
   /** The lab's request PDF, filled in. */
   requestForm: File | null;
+  /** Answers to the lab's online form, by question id. */
+  requestFormAnswers: RequestFormAnswers;
   /** Optional extra documents. */
   documents: File[];
 }
@@ -44,7 +51,27 @@ export const BOOKING_FIELDS = [
   'notes',
 ] as const;
 
-export function bookingDefaults(requestedDate: string): BookingFormValues {
+export type RequestFormMethod = 'form' | 'pdf';
+
+/** What the lab offers: its PDF and/or its online form's questions. */
+export interface RequestFormOffer {
+  pdfOffered: boolean;
+  formFields: readonly FormField[] | null;
+}
+
+/** How this booking sends the request form; null when the lab needs none. One choice is used as it is. */
+export function requestFormMethodOf(offer: RequestFormOffer, chosen: RequestFormMethod): RequestFormMethod | null {
+  if (offer.pdfOffered && offer.formFields) return chosen;
+  if (offer.formFields) return 'form';
+  return offer.pdfOffered ? 'pdf' : null;
+}
+
+/** Field paths the API may name for the request form, so its messages land under the right input. */
+export function requestFormFieldPaths(offer: RequestFormOffer): string[] {
+  return ['requestFormAnswers', ...(offer.formFields ?? []).map((f) => `requestFormAnswers.${f.id}`)];
+}
+
+export function bookingDefaults(requestedDate: string, offer?: RequestFormOffer): BookingFormValues {
   return {
     itemName: '',
     grade: '',
@@ -56,23 +83,27 @@ export function bookingDefaults(requestedDate: string): BookingFormValues {
     requestedDate,
     slotId: '',
     notes: '',
+    requestFormMethod: 'form',
     requestForm: null,
+    requestFormAnswers: blankAnswers(offer?.formFields ?? []),
     documents: [],
   };
 }
 
 /** What the form cannot know from its inputs. */
-export interface BookingFormContext {
+export interface BookingFormContext extends RequestFormOffer {
   labSiteId: string;
   scopeLineIds: readonly string[];
-  /** The lab has a request form template, so the filled copy must be attached. */
-  requestFormRequired: boolean;
   /** Today in Asia/Kolkata, `YYYY-MM-DD`: the arrival date must be later. */
   today: string;
 }
 
 /** The typed part of `POST /bookings`; file ids and the slot hold are added by `toCreateBookingBody`. */
-export function toBookingDraft(values: BookingFormValues, context: Pick<BookingFormContext, 'labSiteId' | 'scopeLineIds'>) {
+export function toBookingDraft(
+  values: BookingFormValues,
+  context: Pick<BookingFormContext, 'labSiteId' | 'scopeLineIds'> & Partial<RequestFormOffer>,
+) {
+  const method = requestFormMethodOf({ pdfOffered: context.pdfOffered ?? false, formFields: context.formFields ?? null }, values.requestFormMethod);
   return {
     labSiteId: context.labSiteId,
     scopeLineIds: [...context.scopeLineIds],
@@ -86,12 +117,13 @@ export function toBookingDraft(values: BookingFormValues, context: Pick<BookingF
     requestedDate: values.requestedDate,
     slotId: values.slotId,
     notes: textOrNull(values.notes) ?? undefined,
+    requestFormAnswers: method === 'form' ? values.requestFormAnswers : undefined,
   };
 }
 
 /**
- * The contract's rules for the typed fields, plus two the form can check early: the arrival date
- * is tomorrow or later, and the filled request form is attached when the lab has one.
+ * The contract's rules for the typed fields, plus what the form can check early: the arrival date
+ * is tomorrow or later, and the lab's request form is attached or answered, as the buyer chose.
  */
 export function bookingResolver(context: BookingFormContext): Resolver<BookingFormValues, unknown, CreateBookingBody> {
   const inner = contractResolver(createBookingBodySchema, (values: BookingFormValues) => toBookingDraft(values, context));
@@ -101,11 +133,22 @@ export function bookingResolver(context: BookingFormContext): Resolver<BookingFo
     if (values.requestedDate && values.requestedDate <= context.today && !('requestedDate' in result.errors)) {
       extra.requestedDate = { type: 'min', message: 'Pick an arrival date from tomorrow onwards.' };
     }
-    if (context.requestFormRequired && !values.requestForm) {
+    const method = requestFormMethodOf(context, values.requestFormMethod);
+    if (method === 'pdf' && !values.requestForm) {
       extra.requestForm = { type: 'required', message: 'Attach the lab’s request form, filled in' };
     }
-    if (Object.keys(extra).length === 0) return result;
-    return { values: {}, errors: { ...result.errors, ...extra } } as Awaited<ReturnType<typeof inner>>;
+    const answers: Record<string, FieldError> = {};
+    if (method === 'form' && context.formFields) {
+      for (const [id, message] of Object.entries(answerErrors(context.formFields, values.requestFormAnswers))) {
+        answers[id] = { type: 'validate', message };
+      }
+    }
+    const hasAnswerErrors = Object.keys(answers).length > 0;
+    if (Object.keys(extra).length === 0 && !hasAnswerErrors) return result;
+    return {
+      values: {},
+      errors: { ...result.errors, ...extra, ...(hasAnswerErrors ? { requestFormAnswers: answers } : {}) },
+    } as Awaited<ReturnType<typeof inner>>;
   };
 }
 

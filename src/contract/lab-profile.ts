@@ -25,12 +25,13 @@ import {
   timestampSchema,
 } from './common';
 import { BOOKABILITY_ISSUES } from './enums';
+import { requestFormFieldsSchema, requestFormModeSchema } from './request-form';
 
 export const bookabilityIssueSchema = z.enum(BOOKABILITY_ISSUES);
 
 /* ---------- profile ---------- */
 
-/** `GET /lab/profile` response; also returned by `PATCH /lab/profile` and `PUT /lab/request-form`. */
+/** `GET /lab/profile` response; also returned by `PATCH /lab/profile`, `PUT /lab/request-form` and `PUT /lab/request-form/settings`. */
 export const labProfileSchema = z.object({
   id: idSchema,
   name: z.string(),
@@ -48,6 +49,12 @@ export const labProfileSchema = z.object({
   acceptingBookings: z.boolean(),
   /** The lab's test request PDF that buyers download, fill and upload. One per lab. */
   requestForm: fileRefSchema.nullable(),
+  /** What buyers fill in with a booking: the PDF, the online form, or either one. */
+  requestFormMode: requestFormModeSchema,
+  /** The online form's questions. The default set until the lab saves its own. */
+  requestFormFields: requestFormFieldsSchema,
+  /** True while the lab uses the default questions. */
+  requestFormIsDefault: z.boolean(),
   ratingAvg: z.number().nullable(),
   ratingCount: z.int().min(0),
   /** True when `bookabilityIssues` is empty: the lab appears as bookable in search. */
@@ -80,6 +87,22 @@ export const setRequestFormBodySchema = z.object({
   fileId: idSchema.nullable(),
 });
 export type SetRequestFormBody = z.infer<typeof setRequestFormBodySchema>;
+
+/**
+ * `PUT /lab/request-form/settings`: what buyers see and the online form's questions.
+ * `fields: null` goes back to the default questions. With `form` or `both` the
+ * form needs at least one question.
+ */
+export const setRequestFormSettingsBodySchema = z
+  .object({
+    mode: requestFormModeSchema,
+    fields: requestFormFieldsSchema.nullable(),
+  })
+  .refine((v) => v.mode === 'pdf' || v.fields === null || v.fields.length > 0, {
+    message: 'Add at least one question',
+    path: ['fields'],
+  });
+export type SetRequestFormSettingsBody = z.infer<typeof setRequestFormSettingsBodySchema>;
 
 /* ---------- tests (scope lines) ---------- */
 

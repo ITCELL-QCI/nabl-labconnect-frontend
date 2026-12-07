@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createBookingBodySchema, type CreateBookingBody } from '@/contract';
+import { createBookingBodySchema, type CreateBookingBody, type FormField } from '@/contract';
 import { messageAt as message, resolve } from '@/lib/form-testing';
 import {
   COUNTER_DEFAULTS,
@@ -8,6 +8,7 @@ import {
   cancelResolver,
   counterResolver,
   rejectResolver,
+  requestFormMethodOf,
   signedRupeesToPaise,
   toCreateBookingBody,
   type BookingFormValues,
@@ -19,7 +20,7 @@ const SLOT = '2d0f5a0e-6f0f-4d5e-9d53-0d6f1f7f3a33';
 const FILE = '3e1f5a0e-6f0f-4d5e-9d53-0d6f1f7f3a44';
 const pdf = new File(['%PDF-1.4'], 'request.pdf', { type: 'application/pdf' });
 
-const context = { labSiteId: LAB, scopeLineIds: [TEST], requestFormRequired: true, today: '2026-12-01' };
+const context = { labSiteId: LAB, scopeLineIds: [TEST], pdfOffered: true, formFields: null, today: '2026-12-01' };
 const filled: BookingFormValues = {
   ...bookingDefaults('2026-12-04'),
   itemName: ' TMT bars, 16 mm ',
@@ -84,7 +85,44 @@ describe('booking form', () => {
     expect(message((await resolve(bookingResolver(context), withoutFile)).errors, 'requestForm')).toBe(
       'Attach the lab’s request form, filled in',
     );
-    expect((await resolve(bookingResolver({ ...context, requestFormRequired: false }), withoutFile)).errors).toEqual({});
+    expect((await resolve(bookingResolver({ ...context, pdfOffered: false }), withoutFile)).errors).toEqual({});
+  });
+
+  describe('online request form', () => {
+    const formFields: FormField[] = [
+      { id: 'po', label: 'PO number', type: 'short_text', required: true },
+      { id: 'finish', label: 'Finish', type: 'checkboxes', required: false, options: ['Painted', 'Galvanised'] },
+    ];
+    const both = { ...context, formFields };
+
+    it('uses the one form offered, or what the buyer picked when the lab offers both', () => {
+      expect(requestFormMethodOf({ pdfOffered: true, formFields: null }, 'form')).toBe('pdf');
+      expect(requestFormMethodOf({ pdfOffered: false, formFields }, 'pdf')).toBe('form');
+      expect(requestFormMethodOf({ pdfOffered: true, formFields }, 'pdf')).toBe('pdf');
+      expect(requestFormMethodOf({ pdfOffered: false, formFields: null }, 'form')).toBeNull();
+    });
+
+    it('sends the answers, not the PDF, and checks each one', async () => {
+      const online = { ...bookingDefaults('2026-12-04', both), ...filled, requestForm: null, requestFormMethod: 'form' as const };
+      const missing = await resolve(bookingResolver(both), { ...online, requestFormAnswers: { po: ' ', finish: [] } });
+      expect(message(missing.errors, 'requestFormAnswers.po')).toBe('Answer this question');
+      expect(message(missing.errors, 'requestForm')).toBeUndefined();
+
+      const { values, errors } = await resolve(bookingResolver(both), { ...online, requestFormAnswers: { po: 'PO-7', finish: ['Painted'] } });
+      expect(errors).toEqual({});
+      expect((values as CreateBookingBody).requestFormAnswers).toEqual({ po: 'PO-7', finish: ['Painted'] });
+    });
+
+    it('leaves the answers out when the buyer uploads the PDF', async () => {
+      const byPdf = { ...filled, requestFormMethod: 'pdf' as const, requestFormAnswers: { po: '' } };
+      const { values, errors } = await resolve(bookingResolver(both), byPdf);
+      expect(errors).toEqual({});
+      expect((values as CreateBookingBody).requestFormAnswers).toBeUndefined();
+    });
+
+    it('starts every question empty', () => {
+      expect(bookingDefaults('2026-12-04', both).requestFormAnswers).toEqual({ po: '', finish: [] });
+    });
   });
 });
 

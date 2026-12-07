@@ -100,7 +100,7 @@ export interface CheckboxProps extends Omit<ComponentProps<'input'>, 'type' | 'c
 }
 
 export function Checkbox({ children, className, ...rest }: CheckboxProps) {
-  const box = <input type="checkbox" className="mt-[2px] h-[18px] w-[18px] flex-none accent-accent" {...rest} />;
+  const box = <input type="checkbox" className="mt-[2px] h-[18px] w-[18px] flex-none cursor-pointer accent-accent disabled:cursor-not-allowed" {...rest} />;
   if (!children) return box;
   return (
     <label className={cx('flex cursor-pointer items-start gap-[10px] text-[14px]', className)}>

@@ -2,7 +2,7 @@
 
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
-import { Controller, useForm, useWatch } from 'react-hook-form';
+import { Controller, useForm, useWatch, type Path } from 'react-hook-form';
 import {
   DISPATCH_MODES,
   HAZARD_CLASSES,
@@ -45,7 +45,16 @@ import { addDays, formatBps, formatCountdown, formatDate, formatINR, plural, tod
 import { useNow } from '@/lib/use-now';
 import { estimateBooking } from './estimate';
 import { useFeeRates } from './rates';
-import { BOOKING_FIELDS, bookingDefaults, bookingResolver } from './forms';
+import { RequestFormFields } from '@/features/request-form/RequestFormFields';
+import {
+  BOOKING_FIELDS,
+  bookingDefaults,
+  bookingResolver,
+  requestFormFieldPaths,
+  requestFormMethodOf,
+  type BookingFormValues,
+  type RequestFormOffer,
+} from './forms';
 import { useCreateBooking, useDuplicateBatch, useSlotHold } from './hooks';
 import { DISPATCH_MODE_CHOICE, HAZARD_LABEL, slotText } from './labels';
 
@@ -120,15 +129,19 @@ function BookingForm({ lab, lines }: { lab: LabDetail; lines: readonly PublicTes
   const router = useRouter();
   const { toast } = useToast();
   const today = todayInKolkata();
+  const offer = useMemo<RequestFormOffer>(
+    () => ({ pdfOffered: lab.requestForm !== null, formFields: lab.onlineForm?.fields ?? null }),
+    [lab.requestForm, lab.onlineForm],
+  );
   const resolver = useMemo(
     () =>
       bookingResolver({
         labSiteId: lab.id,
         scopeLineIds: lines.map((line) => line.id),
-        requestFormRequired: lab.requestForm !== null,
+        ...offer,
         today,
       }),
-    [lab.id, lab.requestForm, lines, today],
+    [lab.id, offer, lines, today],
   );
   const {
     register,
@@ -138,7 +151,7 @@ function BookingForm({ lab, lines }: { lab: LabDetail; lines: readonly PublicTes
     setValue,
     getValues,
     formState: { errors },
-  } = useForm({ resolver, defaultValues: bookingDefaults(addDays(today, 3)) });
+  } = useForm({ resolver, defaultValues: bookingDefaults(addDays(today, 3), offer) });
 
   const [hold, setHold] = useState<SlotHold | null>(null);
   const [holdLapsed, setHoldLapsed] = useState(false);
@@ -147,10 +160,11 @@ function BookingForm({ lab, lines }: { lab: LabDetail; lines: readonly PublicTes
   const holdSlot = useSlotHold();
   const create = useCreateBooking();
 
-  const [date, slotId, sampleCount, batchNo] = useWatch({
+  const [date, slotId, sampleCount, batchNo, chosenMethod] = useWatch({
     control,
-    name: ['requestedDate', 'slotId', 'sampleCount', 'batchNo'],
+    name: ['requestedDate', 'slotId', 'sampleCount', 'batchNo', 'requestFormMethod'],
   });
+  const method = requestFormMethodOf(offer, chosenMethod);
   const dateOk = DATE.test(date) && date > today;
   const availability = useLabSlotAvailability(lab.id, dateOk ? date : null);
   const refetchSlots = availability.refetch;
@@ -201,7 +215,7 @@ function BookingForm({ lab, lines }: { lab: LabDetail; lines: readonly PublicTes
     setFormError(null);
     const { requestForm, documents } = getValues();
     create.mutate(
-      { draft, slotHoldId: hold?.holdId ?? null, requestForm, documents },
+      { draft, slotHoldId: hold?.holdId ?? null, requestForm: method === 'pdf' ? requestForm : null, documents },
       {
         onSuccess: (created) => {
           toast(
@@ -220,7 +234,9 @@ function BookingForm({ lab, lines }: { lab: LabDetail; lines: readonly PublicTes
             setFormError(`${error.message} Pick a slot again, then send the request.`);
             return;
           }
-          setFormError(applyApiError(error, setError, BOOKING_FIELDS));
+          setFormError(
+            applyApiError(error, setError, [...BOOKING_FIELDS, ...requestFormFieldPaths(offer)] as Path<BookingFormValues>[]),
+          );
         },
       },
     );
@@ -346,7 +362,48 @@ function BookingForm({ lab, lines }: { lab: LabDetail; lines: readonly PublicTes
               <h2>Documents</h2>
             </PanelHeader>
             <PanelBody className="grid gap-[14px]">
-              {lab.requestForm ? (
+              {lab.requestForm && lab.onlineForm ? (
+                <Field label="Test request form" hint={`${lab.name} takes either one.`}>
+                  <Controller
+                    control={control}
+                    name="requestFormMethod"
+                    render={({ field }) => (
+                      <SegmentedControl
+                        options={[
+                          { value: 'form', label: 'Fill in online' },
+                          { value: 'pdf', label: 'Upload filled PDF' },
+                        ]}
+                        value={field.value}
+                        onChange={field.onChange}
+                      />
+                    )}
+                  />
+                </Field>
+              ) : null}
+              {method === 'form' && lab.onlineForm ? (
+                <>
+                  <p className="text-[14px] text-muted">{lab.name} asks these questions with every booking.</p>
+                  <Controller
+                    control={control}
+                    name="requestFormAnswers"
+                    render={({ field }) => (
+                      <RequestFormFields
+                        fields={lab.onlineForm!.fields}
+                        value={field.value}
+                        onChange={field.onChange}
+                        errors={Object.fromEntries(
+                          Object.entries(errors.requestFormAnswers ?? {}).map(([id, e]) => [
+                            id,
+                            (e as { message?: string } | undefined)?.message,
+                          ]),
+                        )}
+                        disabled={busy}
+                      />
+                    )}
+                  />
+                </>
+              ) : null}
+              {method === 'pdf' && lab.requestForm ? (
                 <>
                   <p className="text-[14px] text-muted">
                     {lab.name} uses its own test request form. Download it, fill it in, and upload the filled copy.
@@ -360,9 +417,10 @@ function BookingForm({ lab, lines }: { lab: LabDetail; lines: readonly PublicTes
                     />
                   </Field>
                 </>
-              ) : (
+              ) : null}
+              {method === null ? (
                 <p className="text-[14px] text-muted">This lab has no request form of its own. The details above are enough.</p>
-              )}
+              ) : null}
               <Field label="Other documents" optional hint="Drawings, specifications or a purchase order. PDF or image.">
                 <Controller
                   control={control}

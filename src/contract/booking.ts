@@ -43,6 +43,7 @@ import {
   timeOfDaySchema,
   timestampSchema,
 } from './common';
+import { requestFormAnswersSchema, requestFormResponseSchema } from './request-form';
 import { dispatchSchema } from './dispatch';
 import { disputeSchema, ratingSchema } from './dispute';
 import { BOOKING_STATUSES, type BookingStatus, type Role } from './enums';
@@ -101,7 +102,9 @@ export type SlotHold = z.infer<typeof slotHoldSchema>;
  *   taken directly if it still has room (`SLOT_UNAVAILABLE` otherwise); an
  *   unknown or lapsed hold is `SLOT_HOLD_EXPIRED`.
  * - `testRequestFormFileId`: the lab's request PDF, filled (kind
- *   `test_request_form`). Required when the lab has a request form template.
+ *   `test_request_form`), or `requestFormAnswers`: answers to the lab's online
+ *   form by question id. When the lab offers a request form (`LabDetail.requestForm`
+ *   or `LabDetail.onlineForm`) exactly one of the two is required.
  * - `documentFileIds`: optional extra documents (kind `booking_doc`).
  *
  * A lab that is not bookable is `LAB_NOT_BOOKABLE`. Prices and fee rates are
@@ -127,6 +130,7 @@ export const createBookingBodySchema = z.object({
   slotHoldId: z.string().min(1).max(200).optional(),
   notes: longTextSchema.optional(),
   testRequestFormFileId: idSchema.optional(),
+  requestFormAnswers: requestFormAnswersSchema.optional(),
   documentFileIds: fileIdsSchema.default([]),
 });
 export type CreateBookingBody = z.infer<typeof createBookingBodySchema>;
@@ -476,6 +480,8 @@ export const bookingDetailSchema = z.object({
   counter: counterSchema.nullable(),
   /** The buyer's filled copy of the lab's request PDF. */
   testRequestForm: fileRefSchema.nullable(),
+  /** The buyer's answers to the lab's online form, with the questions as they were when booked. */
+  requestFormResponses: z.array(requestFormResponseSchema).nullable(),
   /** Extra documents the buyer attached. */
   documents: z.array(fileRefSchema),
 

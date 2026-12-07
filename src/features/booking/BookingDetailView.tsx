@@ -46,6 +46,7 @@ import { useSession } from '@/lib/session-context';
 import { useNow } from '@/lib/use-now';
 import { useBookingActionUi, type ActionTarget } from './ActionDialogs';
 import { useBooking } from './hooks';
+import { responseText } from '@/features/request-form/answers';
 import { useJourneyActions } from './JourneyActions';
 import {
   DISPATCH_MODE_LABEL,
@@ -239,6 +240,26 @@ function PaymentPanel({ booking, role }: { booking: BookingDetail; role: Role })
   );
 }
 
+/** The buyer's answers to the lab's online request form, as asked when they booked. */
+function RequestFormPanel({ responses }: { responses: NonNullable<BookingDetail['requestFormResponses']> }) {
+  return (
+    <Panel>
+      <PanelHeader>
+        <h2>Request form</h2>
+      </PanelHeader>
+      <PanelBody>
+        <KeyValue
+          className="my-0"
+          items={responses.map((response) => ({
+            label: response.label,
+            value: responseText(response) ?? <span className="text-muted">Not answered</span>,
+          }))}
+        />
+      </PanelBody>
+    </Panel>
+  );
+}
+
 function FilesPanel({ booking }: { booking: BookingDetail }) {
   const photos = booking.intake?.photos ?? [];
   const count = (booking.testRequestForm ? 1 : 0) + booking.documents.length + photos.length;
@@ -383,6 +404,7 @@ function Detail({ booking, role, notice }: { booking: BookingDetail; role: Role;
             />
           ) : null}
           <SamplePanel booking={booking} role={role} />
+          {booking.requestFormResponses ? <RequestFormPanel responses={booking.requestFormResponses} /> : null}
           <FilesPanel booking={booking} />
         </div>
         <div>

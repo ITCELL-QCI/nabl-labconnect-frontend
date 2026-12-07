@@ -22,6 +22,7 @@ import {
   slotLabelSchema,
   timeOfDaySchema,
 } from './common';
+import { requestFormFieldsSchema } from './request-form';
 import { labTestSchema } from './lab-profile';
 
 export const LAB_SEARCH_SORTS = ['best', 'price', 'tat', 'distance'] as const;
@@ -156,10 +157,16 @@ export const labDetailSchema = labSummarySchema.extend({
   tests: z.array(publicTestSchema),
   /**
    * The lab's test request PDF to download, fill and upload with the booking.
-   * `null` when the lab has none; the booking then needs no filled form.
+   * `null` when the lab has none or does not offer it.
    * Fetch the link with `GET /files/:id` (needs a login).
    */
   requestForm: fileRefSchema.nullable(),
+  /**
+   * The lab's online request form, answered in the booking's `requestFormAnswers`.
+   * `null` when the lab does not offer one. When `requestForm` and `onlineForm`
+   * are both set the buyer sends either one; when both are `null` neither is needed.
+   */
+  onlineForm: z.object({ fields: requestFormFieldsSchema }).nullable(),
 });
 export type LabDetail = z.infer<typeof labDetailSchema>;
 

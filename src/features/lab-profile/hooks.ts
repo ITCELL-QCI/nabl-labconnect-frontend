@@ -6,6 +6,7 @@ import type {
   SetLabBankAccountBody,
   SetLabHolidaysBody,
   SetLabSlotsBody,
+  SetRequestFormSettingsBody,
   UpdateLabProfileBody,
 } from '@/contract';
 import { uploadFile } from '@/features/files/hooks';
@@ -43,6 +44,15 @@ export function useSetRequestForm() {
       const fileId = file ? (await uploadFile('request_form_template', file)).id : null;
       return callApi('labRequestFormSet', { body: { fileId } });
     },
+    onSuccess: (profile) => queryClient.setQueryData(keys.profile, profile),
+  });
+}
+
+/** What buyers see (PDF, online form or both) and the online form's questions; `fields: null` restores the default ones. */
+export function useSetRequestFormSettings() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (body: SetRequestFormSettingsBody) => callApi('labRequestFormSettingsSet', { body }),
     onSuccess: (profile) => queryClient.setQueryData(keys.profile, profile),
   });
 }

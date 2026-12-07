@@ -1,0 +1,168 @@
+// GENERATED FILE. Do not edit.
+// Source: nabl-labconnect-backend/src/contract. Change it there, then run `pnpm contract:sync`.
+
+/**
+ * A lab's online test request form: the questions the lab asks (like a Google
+ * Form), the answers a buyer sends with a booking, and the check both sides run.
+ */
+import { z } from 'zod';
+import { FORM_FIELD_TYPES, REQUEST_FORM_MODES, type FormFieldType } from './enums';
+
+export const requestFormModeSchema = z.enum(REQUEST_FORM_MODES);
+export const formFieldTypeSchema = z.enum(FORM_FIELD_TYPES);
+
+export const MAX_FORM_FIELDS = 50;
+export const MAX_FORM_OPTIONS = 50;
+/** Longest answer to a text question. */
+export const MAX_FORM_ANSWER_LENGTH = 2000;
+
+/** Question types whose answer is picked from `options`. */
+export const CHOICE_FIELD_TYPES: readonly FormFieldType[] = ['select', 'radio', 'checkboxes'];
+export const isChoiceField = (type: FormFieldType): boolean => CHOICE_FIELD_TYPES.includes(type);
+
+const optionSchema = z.string().trim().min(1).max(200);
+
+/** One question. `id` is stable across edits so answers stay matched to it. */
+export const formFieldSchema = z
+  .object({
+    id: z
+      .string()
+      .regex(/^[a-z0-9_-]{1,40}$/, 'Use 1 to 40 lowercase letters, digits, - or _'),
+    label: z.string().trim().min(1).max(200),
+    type: formFieldTypeSchema,
+    required: z.boolean(),
+    help: z.string().trim().max(500).optional(),
+    /** Choices for `select`, `radio` and `checkboxes`; absent for the other types. */
+    options: z.array(optionSchema).min(1, 'Add at least one option').max(MAX_FORM_OPTIONS).optional(),
+  })
+  .superRefine((field, ctx) => {
+    const choice = isChoiceField(field.type);
+    if (choice && !field.options) ctx.addIssue({ code: 'custom', path: ['options'], message: 'Add at least one option' });
+    if (!choice && field.options) ctx.addIssue({ code: 'custom', path: ['options'], message: 'Only choice questions have options' });
+    if (field.options && new Set(field.options).size !== field.options.length)
+      ctx.addIssue({ code: 'custom', path: ['options'], message: 'Options must be unique' });
+  });
+export type FormField = z.infer<typeof formFieldSchema>;
+
+/** The questions of one form, in order. */
+export const requestFormFieldsSchema = z
+  .array(formFieldSchema)
+  .max(MAX_FORM_FIELDS)
+  .refine((fields) => new Set(fields.map((f) => f.id)).size === fields.length, { message: 'Question ids must be unique' });
+export type RequestFormFields = z.infer<typeof requestFormFieldsSchema>;
+
+/** A buyer's answers by question id: text for most types, a list for `checkboxes`. */
+export const requestFormAnswersSchema = z.record(
+  z.string().max(40),
+  z.union([z.string().max(MAX_FORM_ANSWER_LENGTH), z.array(z.string().max(200)).max(MAX_FORM_OPTIONS)]),
+);
+export type RequestFormAnswers = z.infer<typeof requestFormAnswersSchema>;
+
+/** One answered question as stored on the booking: a copy, so later form edits do not change it. */
+export const requestFormResponseSchema = z.object({
+  label: z.string(),
+  type: formFieldTypeSchema,
+  /** `''` or `[]` when an optional question was left empty. */
+  answer: z.union([z.string(), z.array(z.string())]),
+});
+export type RequestFormResponse = z.infer<typeof requestFormResponseSchema>;
+
+/**
+ * The form every lab starts with until it saves its own. It asks what the booking form does not
+ * (item, batch, sample count and date are asked there already).
+ */
+export const DEFAULT_REQUEST_FORM_FIELDS: RequestFormFields = [
+  { id: 'customer_name', label: 'Customer / organisation name', type: 'short_text', required: true },
+  { id: 'contact_person', label: 'Contact person', type: 'short_text', required: true },
+  { id: 'phone', label: 'Phone', type: 'short_text', required: true },
+  {
+    id: 'sample_description',
+    label: 'Sample description',
+    type: 'long_text',
+    required: true,
+    help: 'Material, make, size and any markings on the sample.',
+  },
+  {
+    id: 'sample_condition',
+    label: 'Sample condition',
+    type: 'select',
+    required: true,
+    options: ['Good', 'Damaged', 'Sealed'],
+  },
+  {
+    id: 'purpose',
+    label: 'Purpose of testing',
+    type: 'radio',
+    required: true,
+    options: ['Compliance', 'R&D', 'Export', 'Other'],
+  },
+  { id: 'test_standard', label: 'Test standard / method required', type: 'short_text', required: false },
+  {
+    id: 'leftover_sample',
+    label: 'Leftover sample after testing',
+    type: 'radio',
+    required: true,
+    options: ['Return to me', 'Dispose'],
+  },
+  { id: 'remarks', label: 'Remarks', type: 'long_text', required: false },
+];
+
+export interface FormAnswerIssue {
+  /** The question id. */
+  fieldId: string;
+  message: string;
+}
+
+const isBlank = (answer: unknown): boolean =>
+  answer === undefined || (typeof answer === 'string' && answer.trim() === '') || (Array.isArray(answer) && answer.length === 0);
+
+/** Checks answers against the questions. Empty list when they are fine. */
+export function checkRequestFormAnswers(fields: RequestFormFields, answers: RequestFormAnswers): FormAnswerIssue[] {
+  const issues: FormAnswerIssue[] = [];
+  const known = new Set(fields.map((f) => f.id));
+  for (const id of Object.keys(answers)) {
+    if (!known.has(id)) issues.push({ fieldId: id, message: 'Not a question of this form' });
+  }
+  for (const field of fields) {
+    const answer = answers[field.id];
+    if (isBlank(answer)) {
+      if (field.required) issues.push({ fieldId: field.id, message: 'Answer this question' });
+      continue;
+    }
+    const message = answerProblem(field, answer as string | string[]);
+    if (message) issues.push({ fieldId: field.id, message });
+  }
+  return issues;
+}
+
+function answerProblem(field: FormField, answer: string | string[]): string | null {
+  if (field.type === 'checkboxes') {
+    if (!Array.isArray(answer)) return 'Pick from the options';
+    if (new Set(answer).size !== answer.length) return 'Pick each option once';
+    return answer.every((a) => field.options?.includes(a)) ? null : 'Pick from the options';
+  }
+  if (Array.isArray(answer)) return 'Expected a single answer';
+  const value = answer.trim();
+  switch (field.type) {
+    case 'number':
+      return /^-?\d+(\.\d+)?$/.test(value) ? null : 'Enter a number';
+    case 'date':
+      return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) ? null : 'Enter a date';
+    case 'select':
+    case 'radio':
+      return field.options?.includes(value) ? null : 'Pick one of the options';
+    case 'short_text':
+      return value.length <= 200 ? null : 'Keep it under 200 characters';
+    default:
+      return null;
+  }
+}
+
+/** The copy kept on the booking: every question with its answer, trimmed. */
+export function toRequestFormResponses(fields: RequestFormFields, answers: RequestFormAnswers): RequestFormResponse[] {
+  return fields.map((f) => {
+    const answer = answers[f.id];
+    if (f.type === 'checkboxes') return { label: f.label, type: f.type, answer: Array.isArray(answer) ? answer : [] };
+    return { label: f.label, type: f.type, answer: typeof answer === 'string' ? answer.trim() : '' };
+  });
+}
