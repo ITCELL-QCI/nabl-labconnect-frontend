@@ -91,22 +91,30 @@ export async function signInFromOnboardingEmail(page: Page, lab: Lab): Promise<v
   await expect(page).toHaveURL(/\/lab/);
 }
 
-/** On Lab profile: one priced test, the lab's request form, open slots every day, and a bank account. */
-export async function setUpLabProfile(page: Page, lab: Lab): Promise<void> {
-  await page.getByRole('link', { name: 'Lab profile' }).first().click();
-  await expect(page.getByRole('heading', { name: 'Tests and prices' })).toBeVisible();
+/** The material of the lab's first test. */
+export const LAB_MATERIAL = 'Steel bars and rods';
 
+/** On Lab profile: adds a priced test of the given material. */
+export async function addLabTest(page: Page, test: string, material: string): Promise<void> {
   await page.getByRole('button', { name: 'Add test' }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('Test', { exact: true }).fill(lab.test);
-  await dialog.getByLabel('Product or material').fill('Steel bars and rods');
+  await dialog.getByLabel('Test', { exact: true }).fill(test);
+  await dialog.getByLabel('Product or material').fill(material);
   await dialog.getByLabel('Discipline').fill('Mechanical');
   await dialog.getByLabel('Method').fill('IS 1608 (Part 1)');
   await dialog.getByLabel('Price per sample (₹)').fill('1500');
   await dialog.getByLabel('Turnaround (days)').fill('5');
   await dialog.getByRole('button', { name: 'Add test' }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.getByRole('cell', { name: lab.test }).first()).toBeVisible();
+  await expect(page.getByRole('cell', { name: test }).first()).toBeVisible();
+}
+
+/** On Lab profile: one priced test, the lab's request form, open slots every day, and a bank account. */
+export async function setUpLabProfile(page: Page, lab: Lab): Promise<void> {
+  await page.getByRole('link', { name: 'Lab profile' }).first().click();
+  await expect(page.getByRole('heading', { name: 'Tests and prices' })).toBeVisible();
+
+  await addLabTest(page, lab.test, LAB_MATERIAL);
 
   await chooseFile(
     page,
@@ -127,6 +135,7 @@ export async function setUpLabProfile(page: Page, lab: Lab): Promise<void> {
   await expect(page.getByRole('button', { name: 'Save slots' })).toBeDisabled();
 
   await page.getByRole('button', { name: 'Add bank account' }).click();
+  const dialog = page.getByRole('dialog');
   await dialog.getByLabel('Account holder name').fill(lab.name);
   await dialog.getByLabel('Account number').fill('123456789012');
   await dialog.getByLabel('IFSC').fill('HDFC0001234');
@@ -165,22 +174,27 @@ export async function signUpBuyer(page: Page, buyer: Buyer, id: string): Promise
   await expect(page).toHaveURL(/\/search/);
 }
 
-/** The buyer searches for the lab's test, opens the lab, selects the test and goes to the booking form. */
-export async function findLabAndSelectTest(page: Page, lab: Lab): Promise<void> {
+/**
+ * The buyer searches for the lab's test, opens the lab, selects the test (and any `others` of the
+ * lab's tests) and goes to the booking form.
+ */
+export async function findLabAndSelectTest(page: Page, lab: Lab, others: string[] = []): Promise<void> {
   await visit(page, '/search');
   await page.getByLabel('What do you need tested?').fill(lab.test);
   await page.getByRole('button', { name: 'Search', exact: true }).click();
   await expect(page.getByText('1 lab found')).toBeVisible();
   await card(page, lab.name, 'View tests and book').getByRole('link', { name: 'View tests and book' }).click();
   await expect(page.getByRole('heading', { name: lab.name, level: 1 })).toBeVisible();
-  await page.getByLabel(`Select ${lab.test}`).check();
+  for (const test of [lab.test, ...others]) await page.getByLabel(`Select ${test}`).check();
   await page.getByRole('button', { name: 'Continue to booking' }).click();
   await expect(page.getByRole('heading', { name: 'Book a test' })).toBeVisible();
 }
 
-/** Answers the default questions of a lab's online request form on the booking form. */
-export async function fillOnlineRequestForm(page: Page, id: string): Promise<void> {
-  await page.getByLabel('Customer / organisation name').fill(`Apex Auto ${id}`);
+/** Answers the default questions of a lab's online request form on the booking form, except those in `skip`. */
+export async function fillOnlineRequestForm(page: Page, id: string, options: { skip?: string[] } = {}): Promise<void> {
+  if (!options.skip?.includes('Customer / organisation name')) {
+    await page.getByLabel('Customer / organisation name').fill(`Apex Auto ${id}`);
+  }
   await page.getByLabel('Contact person').fill('Rohit Deshmukh');
   await page.getByLabel('Phone').fill('9811000222');
   await page.getByLabel('Sample description').fill('Two 600 mm pieces, heat number stamped');
@@ -198,7 +212,8 @@ export async function sendBookingRequest(
   lab: Lab,
   id: string,
   sampleCount = 2,
-  requestForm: 'pdf' | 'online' = 'pdf',
+  /** `filled`: the request forms were already filled in on the page. */
+  requestForm: 'pdf' | 'online' | 'filled' = 'pdf',
 ): Promise<Booking> {
   const batch = `HT-${id}`;
   await page.getByLabel('Item name').fill('TMT bars, 16 mm');
@@ -214,7 +229,7 @@ export async function sendBookingRequest(
   await expect(page.getByText(/held for you|Holding/i).first()).toBeVisible();
   if (requestForm === 'online') {
     await fillOnlineRequestForm(page, id);
-  } else {
+  } else if (requestForm === 'pdf') {
     await chooseFile(page, page.getByRole('button', { name: 'Filled request form' }), pdf('filled-request.pdf', `Filled request ${id}`));
   }
   await page.getByRole('button', { name: 'Send booking request' }).click();

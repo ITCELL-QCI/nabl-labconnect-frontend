@@ -148,16 +148,20 @@ export function useCreateBooking() {
     mutationFn: async (input: {
       draft: CreateBookingBody;
       slotHoldId: string | null;
-      requestForm: File | null;
+      /** Filled request PDFs by the index of their material in `draft.requestForms`. */
+      requestForms: Readonly<Record<number, File>>;
       documents: readonly File[];
     }) => {
-      const form = input.requestForm ? await uploadFile('test_request_form', input.requestForm) : null;
+      const requestFormFileIds: Record<number, string> = {};
+      for (const [index, file] of Object.entries(input.requestForms)) {
+        requestFormFileIds[Number(index)] = (await uploadFile('test_request_form', file)).id;
+      }
       const documents = [];
       for (const file of input.documents) documents.push(await uploadFile('booking_doc', file));
       return callApi('bookingCreate', {
         body: toCreateBookingBody(input.draft, {
           slotHoldId: input.slotHoldId,
-          testRequestFormFileId: form?.id,
+          requestFormFileIds,
           documentFileIds: documents.map((d) => d.id),
         }),
       });

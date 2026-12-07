@@ -76,6 +76,38 @@ export const requestFormAnswersSchema = z.record(
 );
 export type RequestFormAnswers = z.infer<typeof requestFormAnswersSchema>;
 
+/* ---------- materials ---------- */
+
+/** Most materials one lab can give a form of their own. */
+export const MAX_MATERIAL_FORMS = 200;
+
+/**
+ * A material is the "product or material" a test runs on (`LabTest.product`). Its key ignores
+ * case and repeated spaces, so "TMT  Bars" and "tmt bars" are one material with one request form.
+ */
+export function materialKey(name: string): string {
+  return name.trim().replace(/\s+/g, ' ').toLowerCase();
+}
+
+export interface MaterialGroup<T> {
+  key: string;
+  /** The name as the first of its tests spells it. */
+  name: string;
+  tests: T[];
+}
+
+/** The distinct materials of some tests, in the order they first appear. */
+export function materialsOf<T extends { product: string }>(tests: readonly T[]): MaterialGroup<T>[] {
+  const groups = new Map<string, MaterialGroup<T>>();
+  for (const test of tests) {
+    const key = materialKey(test.product);
+    const group = groups.get(key);
+    if (group) group.tests.push(test);
+    else groups.set(key, { key, name: test.product.trim().replace(/\s+/g, ' '), tests: [test] });
+  }
+  return [...groups.values()];
+}
+
 /** One answered question as stored on the booking: a copy, so later form edits do not change it. */
 export const requestFormResponseSchema = z.object({
   label: z.string(),

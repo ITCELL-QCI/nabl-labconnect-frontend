@@ -240,21 +240,34 @@ function PaymentPanel({ booking, role }: { booking: BookingDetail; role: Role })
   );
 }
 
-/** The buyer's answers to the lab's online request form, as asked when they booked. */
-function RequestFormPanel({ responses }: { responses: NonNullable<BookingDetail['requestFormResponses']> }) {
+/**
+ * The request form the buyer sent for each material: the answers to the lab's online form, as asked
+ * when they booked, or the filled PDF. Shown when at least one was answered online.
+ */
+function RequestFormsPanel({ forms }: { forms: BookingDetail['requestForms'] }) {
+  const several = forms.length > 1;
   return (
     <Panel>
       <PanelHeader>
-        <h2>Request form</h2>
+        <h2>{several ? 'Request forms' : 'Request form'}</h2>
       </PanelHeader>
-      <PanelBody>
-        <KeyValue
-          className="my-0"
-          items={responses.map((response) => ({
-            label: response.label,
-            value: responseText(response) ?? <span className="text-muted">Not answered</span>,
-          }))}
-        />
+      <PanelBody className="grid gap-[18px]">
+        {forms.map((form) => (
+          <section key={form.material} className="grid gap-2">
+            {several ? <h3 className="text-[15px] font-semibold">{form.material}</h3> : null}
+            {form.responses ? (
+              <KeyValue
+                className="my-0"
+                items={form.responses.map((response) => ({
+                  label: response.label,
+                  value: responseText(response) ?? <span className="text-muted">Not answered</span>,
+                }))}
+              />
+            ) : form.file ? (
+              <FileRow file={form.file} label="Filled request form" />
+            ) : null}
+          </section>
+        ))}
       </PanelBody>
     </Panel>
   );
@@ -262,7 +275,8 @@ function RequestFormPanel({ responses }: { responses: NonNullable<BookingDetail[
 
 function FilesPanel({ booking }: { booking: BookingDetail }) {
   const photos = booking.intake?.photos ?? [];
-  const count = (booking.testRequestForm ? 1 : 0) + booking.documents.length + photos.length;
+  const filled = booking.requestForms.flatMap((form) => (form.file ? [{ file: form.file, material: form.material }] : []));
+  const count = filled.length + booking.documents.length + photos.length;
   return (
     <Panel>
       <PanelHeader>
@@ -272,7 +286,13 @@ function FilesPanel({ booking }: { booking: BookingDetail }) {
         <EmptyState title="No files attached" className="py-6" />
       ) : (
         <PanelBody className="grid gap-2">
-          {booking.testRequestForm ? <FileRow file={booking.testRequestForm} label="Filled request form" /> : null}
+          {filled.map(({ file, material }) => (
+            <FileRow
+              key={file.id}
+              file={file}
+              label={booking.requestForms.length > 1 ? `Filled request form · ${material}` : 'Filled request form'}
+            />
+          ))}
           {booking.documents.map((file) => (
             <FileRow key={file.id} file={file} label="Document" />
           ))}
@@ -404,7 +424,7 @@ function Detail({ booking, role, notice }: { booking: BookingDetail; role: Role;
             />
           ) : null}
           <SamplePanel booking={booking} role={role} />
-          {booking.requestFormResponses ? <RequestFormPanel responses={booking.requestFormResponses} /> : null}
+          {booking.requestForms.some((form) => form.responses) ? <RequestFormsPanel forms={booking.requestForms} /> : null}
           <FilesPanel booking={booking} />
         </div>
         <div>

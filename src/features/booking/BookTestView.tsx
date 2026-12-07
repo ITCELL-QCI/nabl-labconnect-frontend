@@ -21,7 +21,6 @@ import {
   Field,
   FieldGrid,
   FileListUpload,
-  FileUpload,
   FormError,
   Icon,
   Input,
@@ -39,7 +38,6 @@ import {
 } from '@/components/ui';
 import { DraftStatus, RestoredDraftBanner } from '@/features/drafts/DraftNotices';
 import { useAutoSave, useDiscardDraft, useDraft, useForgetDraft } from '@/features/drafts/hooks';
-import { FileRow } from '@/features/files/FileRow';
 import { useLabDetail, useLabSlotAvailability } from '@/features/search/hooks';
 import { labHref, parseTestIds, selectedTests } from '@/features/search/lab';
 import { isApiError } from '@/lib/api';
@@ -48,18 +46,19 @@ import { addDays, formatBps, formatCountdown, formatDate, formatINR, plural, tod
 import { useNow } from '@/lib/use-now';
 import { estimateBooking } from './estimate';
 import { useFeeRates } from './rates';
-import { RequestFormFields } from '@/features/request-form/RequestFormFields';
 import {
   BOOKING_FIELDS,
   bookingDefaults,
   bookingResolver,
+  materialFormErrors,
+  materialOffers,
   requestFormFieldPaths,
   requestFormMethodOf,
   restoreBookingDraft,
   toBookingDraftData,
   type BookingFormValues,
-  type RequestFormOffer,
 } from './forms';
+import { MaterialRequestForms, materialsNeedingForm } from './MaterialRequestForms';
 import { useCreateBooking, useDuplicateBatch, useSlotHold } from './hooks';
 import { DISPATCH_MODE_CHOICE, HAZARD_LABEL, slotText } from './labels';
 
@@ -142,23 +141,21 @@ function BookingForm({ lab, lines, draft }: { lab: LabDetail; lines: readonly Pu
   const router = useRouter();
   const { toast } = useToast();
   const today = todayInKolkata();
-  const offer = useMemo<RequestFormOffer>(
-    () => ({ pdfOffered: lab.requestForm !== null, formFields: lab.onlineForm?.fields ?? null }),
-    [lab.requestForm, lab.onlineForm],
-  );
+  // The lab's request form for each material of the chosen tests.
+  const offers = useMemo(() => materialOffers(lab, lines), [lab, lines]);
   // Read once: later saves of the draft must not refill the form.
   const [restored, setRestored] = useState(() =>
-    draft ? { ...restoreBookingDraft(bookingDefaults(addDays(today, 3), offer), draft.data, offer, today), savedAt: draft.updatedAt } : null,
+    draft ? { ...restoreBookingDraft(bookingDefaults(addDays(today, 3), offers), draft.data, offers, today), savedAt: draft.updatedAt } : null,
   );
   const resolver = useMemo(
     () =>
       bookingResolver({
         labSiteId: lab.id,
         scopeLineIds: lines.map((line) => line.id),
-        ...offer,
+        offers,
         today,
       }),
-    [lab.id, offer, lines, today],
+    [lab.id, offers, lines, today],
   );
   const {
     register,
@@ -168,8 +165,22 @@ function BookingForm({ lab, lines, draft }: { lab: LabDetail; lines: readonly Pu
     setValue,
     getValues,
     reset,
+    trigger,
     formState: { errors },
-  } = useForm({ resolver, defaultValues: restored?.values ?? bookingDefaults(addDays(today, 3), offer) });
+  } = useForm({ resolver, defaultValues: restored?.values ?? bookingDefaults(addDays(today, 3), offers) });
+
+  /** The first material after `after` (then from the start) whose request form is not ready yet. */
+  const nextToFill = (after: number): number | null => {
+    const needed = materialsNeedingForm(offers);
+    const forms = getValues('requestForms');
+    const open = needed.filter((i) => Object.keys(materialFormErrors(offers[i]!, forms[i])).length > 0);
+    return open.find((i) => i > after) ?? open[0] ?? null;
+  };
+  // One material's form open at a time: the first one still to fill in.
+  const [openForm, setOpenForm] = useState<number | null>(() => nextToFill(-1));
+  const doneWithForm = async (index: number) => {
+    if (await trigger(`requestForms.${index}`)) setOpenForm(nextToFill(index));
+  };
 
   const [hold, setHold] = useState<SlotHold | null>(null);
   const [holdLapsed, setHoldLapsed] = useState(false);
@@ -179,11 +190,10 @@ function BookingForm({ lab, lines, draft }: { lab: LabDetail; lines: readonly Pu
   const forgetDraft = useForgetDraft('booking_request', lab.id);
   const create = useCreateBooking();
 
-  const [date, slotId, sampleCount, batchNo, chosenMethod] = useWatch({
+  const [date, slotId, sampleCount, batchNo] = useWatch({
     control,
-    name: ['requestedDate', 'slotId', 'sampleCount', 'batchNo', 'requestFormMethod'],
+    name: ['requestedDate', 'slotId', 'sampleCount', 'batchNo'],
   });
-  const method = requestFormMethodOf(offer, chosenMethod);
   const dateOk = DATE.test(date) && date > today;
   const availability = useLabSlotAvailability(lab.id, dateOk ? date : null);
   const refetchSlots = availability.refetch;
@@ -232,9 +242,15 @@ function BookingForm({ lab, lines, draft }: { lab: LabDetail; lines: readonly Pu
 
   const submit = handleSubmit((draft) => {
     setFormError(null);
-    const { requestForm, documents } = getValues();
+    const { requestForms, documents } = getValues();
+    // The filled PDFs of the materials sent that way, uploaded before the request.
+    const pdfs: Record<number, File> = {};
+    offers.forEach((offer, i) => {
+      const form = requestForms[i];
+      if (form?.file && requestFormMethodOf(offer, form.method) === 'pdf') pdfs[i] = form.file;
+    });
     create.mutate(
-      { draft, slotHoldId: hold?.holdId ?? null, requestForm: method === 'pdf' ? requestForm : null, documents },
+      { draft, slotHoldId: hold?.holdId ?? null, requestForms: pdfs, documents },
       {
         onSuccess: (created) => {
           forgetDraft();
@@ -255,11 +271,16 @@ function BookingForm({ lab, lines, draft }: { lab: LabDetail; lines: readonly Pu
             return;
           }
           setFormError(
-            applyApiError(error, setError, [...BOOKING_FIELDS, ...requestFormFieldPaths(offer)] as Path<BookingFormValues>[]),
+            applyApiError(error, setError, [...BOOKING_FIELDS, ...requestFormFieldPaths(offers)] as Path<BookingFormValues>[]),
           );
         },
       },
     );
+  }, (invalid) => {
+    // Open the first material whose request form has a problem, so the buyer sees it.
+    const forms = (invalid.requestForms ?? []) as unknown as readonly unknown[];
+    const first = Array.from(forms).findIndex(Boolean);
+    if (first >= 0) setOpenForm(first);
   });
 
   const slots = availability.data?.slots ?? [];
@@ -270,18 +291,19 @@ function BookingForm({ lab, lines, draft }: { lab: LabDetail; lines: readonly Pu
   const autoSave = useAutoSave({
     kind: 'booking_request',
     scopeId: lab.id,
-    data: toBookingDraftData(allValues, offer.formFields),
+    data: toBookingDraftData(allValues, offers),
     enabled: !create.isPending && !create.isSuccess,
   });
   const discard = useDiscardDraft('booking_request', lab.id);
   const discardDraft = () =>
     discard.mutate(undefined, {
       onSuccess: () => {
-        const empty = bookingDefaults(addDays(today, 3), offer);
+        const empty = bookingDefaults(addDays(today, 3), offers);
         dropSlot();
         reset(empty);
-        autoSave.rebase(toBookingDraftData(empty, offer.formFields));
+        autoSave.rebase(toBookingDraftData(empty, offers));
         setRestored(null);
+        setOpenForm(nextToFill(-1));
       },
     });
 
@@ -408,68 +430,26 @@ function BookingForm({ lab, lines, draft }: { lab: LabDetail; lines: readonly Pu
           </Panel>
           <Panel>
             <PanelHeader>
+              <h2>Test request form</h2>
+            </PanelHeader>
+            <PanelBody>
+              <MaterialRequestForms
+                control={control}
+                offers={offers}
+                errors={errors.requestForms}
+                labName={lab.name}
+                disabled={busy}
+                open={openForm}
+                onOpen={setOpenForm}
+                onDone={(index) => void doneWithForm(index)}
+              />
+            </PanelBody>
+          </Panel>
+          <Panel>
+            <PanelHeader>
               <h2>Documents</h2>
             </PanelHeader>
             <PanelBody className="grid gap-[14px]">
-              {lab.requestForm && lab.onlineForm ? (
-                <Field label="Test request form" hint={`${lab.name} takes either one.`}>
-                  <Controller
-                    control={control}
-                    name="requestFormMethod"
-                    render={({ field }) => (
-                      <SegmentedControl
-                        options={[
-                          { value: 'form', label: 'Fill in online' },
-                          { value: 'pdf', label: 'Upload filled PDF' },
-                        ]}
-                        value={field.value}
-                        onChange={field.onChange}
-                      />
-                    )}
-                  />
-                </Field>
-              ) : null}
-              {method === 'form' && lab.onlineForm ? (
-                <>
-                  <p className="text-[14px] text-muted">{lab.name} asks these questions with every booking.</p>
-                  <Controller
-                    control={control}
-                    name="requestFormAnswers"
-                    render={({ field }) => (
-                      <RequestFormFields
-                        fields={lab.onlineForm!.fields}
-                        value={field.value}
-                        onChange={field.onChange}
-                        errors={Object.fromEntries(
-                          Object.entries(errors.requestFormAnswers ?? {}).map(([id, e]) => [
-                            id,
-                            (e as { message?: string } | undefined)?.message,
-                          ]),
-                        )}
-                        disabled={busy}
-                      />
-                    )}
-                  />
-                </>
-              ) : null}
-              {method === 'pdf' && lab.requestForm ? (
-                <>
-                  <p className="text-[14px] text-muted">
-                    {lab.name} uses its own test request form. Download it, fill it in, and upload the filled copy.
-                  </p>
-                  <FileRow file={lab.requestForm} label="The lab’s request form" />
-                  <Field label="Filled request form" error={errors.requestForm?.message}>
-                    <Controller
-                      control={control}
-                      name="requestForm"
-                      render={({ field }) => <FileUpload value={field.value} onChange={field.onChange} disabled={busy} />}
-                    />
-                  </Field>
-                </>
-              ) : null}
-              {method === null ? (
-                <p className="text-[14px] text-muted">This lab has no request form of its own. The details above are enough.</p>
-              ) : null}
               <Field label="Other documents" optional hint="Drawings, specifications or a purchase order. PDF or image.">
                 <Controller
                   control={control}
