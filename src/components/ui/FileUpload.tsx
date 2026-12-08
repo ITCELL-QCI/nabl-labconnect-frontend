@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState, type DragEvent } from 'react';
+import { useRef, useState, type DragEvent, type ReactNode } from 'react';
 import { IMAGE_CONTENT_TYPES, MAX_UPLOAD_BYTES, PDF_CONTENT_TYPES } from '@/contract';
 import { cx } from '@/lib/cx';
 import { formatFileSize } from '@/lib/format';
@@ -21,9 +21,15 @@ function matchesKind(file: File, kind: UploadKind): boolean {
   return file.type ? KIND[kind].types.includes(file.type) : KIND[kind].extensions.test(file.name);
 }
 
+/** What the row of a chosen file shows: a picked `File`, or a file already uploaded. */
+export interface ShownFile {
+  name: string;
+  size: number;
+}
+
 export interface FileUploadProps {
-  /** The chosen file, or null. The parent owns it and sends it when the form is submitted. */
-  value: File | null;
+  /** The chosen file, or null. The parent owns it (and uploads it when it chooses). */
+  value: ShownFile | null;
   onChange: (file: File | null) => void;
   /** Which kinds of file may be chosen. Default: PDF only. */
   kinds?: readonly UploadKind[];
@@ -31,6 +37,10 @@ export interface FileUploadProps {
   maxBytes?: number;
   disabled?: boolean;
   className?: string;
+  /** Shown instead of the chosen file's size, e.g. "Uploading…". */
+  status?: ReactNode;
+  /** Buttons before Replace on the chosen file's row, e.g. Open. */
+  actions?: ReactNode;
 }
 
 /**
@@ -44,6 +54,8 @@ export function FileUpload({
   maxBytes = MAX_UPLOAD_BYTES,
   disabled,
   className,
+  status,
+  actions,
 }: FileUploadProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
@@ -95,8 +107,9 @@ export function FileUpload({
           </span>
           <span className="min-w-0 flex-1">
             <span className="block truncate text-[14px] font-medium text-ink">{value.name}</span>
-            <span className="block text-[13px] text-muted">{formatFileSize(value.size)}</span>
+            <span className="block text-[13px] text-muted">{status ?? formatFileSize(value.size)}</span>
           </span>
+          {actions}
           <Button size="sm" disabled={disabled} onClick={() => inputRef.current?.click()}>
             Replace
           </Button>

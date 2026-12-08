@@ -56,6 +56,7 @@ import {
   updateBuyerSiteBodySchema,
 } from './buyer';
 import { emptyBodySchema, idParamsSchema, okSchema } from './common';
+import { draftParamsSchema, draftResponseSchema, draftSchema, saveDraftBodySchema } from './drafts';
 import { recordDispatchBodySchema, sampleSlipsSchema, updateDispatchBodySchema } from './dispatch';
 import {
   adminDisputeListSchema,
@@ -99,7 +100,7 @@ import {
   setLabBankAccountBodySchema,
   setLabHolidaysBodySchema,
   setLabSlotsBodySchema,
-  setRequestFormBodySchema,
+  setRequestFormSettingsBodySchema,
   updateLabProfileBodySchema,
   updateLabTestBodySchema,
 } from './lab-profile';
@@ -169,6 +170,7 @@ export const ROUTE_AREAS = [
   'admin',
   'files',
   'notification',
+  'draft',
 ] as const;
 export type RouteArea = (typeof ROUTE_AREAS)[number];
 
@@ -378,13 +380,13 @@ export const ROUTES = defineRoutes({
     response: labProfileSchema,
     status: 200,
   },
-  labRequestFormSet: {
+  labRequestFormSettingsSet: {
     method: 'PUT',
-    path: '/lab/request-form',
+    path: '/lab/request-form/settings',
     area: 'lab-profile',
-    summary: "Set or remove the lab's test request PDF template",
+    summary: "Set each material's request form: PDF, online form or both, its questions and its PDF",
     access: LAB,
-    body: setRequestFormBodySchema,
+    body: setRequestFormSettingsBodySchema,
     response: labProfileSchema,
     status: 200,
   },
@@ -1156,6 +1158,16 @@ export const ROUTES = defineRoutes({
     response: fileLinkSchema,
     status: 200,
   },
+  fileDelete: {
+    method: 'DELETE',
+    path: '/files/:id',
+    area: 'files',
+    summary: "Delete one of the caller's uploads that is not attached to anything yet",
+    access: ANY_ROLE,
+    params: idParamsSchema,
+    response: okSchema,
+    status: 200,
+  },
   notificationsList: {
     method: 'GET',
     path: '/notifications',
@@ -1174,6 +1186,40 @@ export const ROUTES = defineRoutes({
     access: ANY_ROLE,
     body: markNotificationsReadBodySchema,
     response: markNotificationsReadResponseSchema,
+    status: 200,
+  },
+
+  /* ---------- drafts ---------- */
+
+  draftGet: {
+    method: 'GET',
+    path: '/drafts/:kind/:scopeId',
+    area: 'draft',
+    summary: "The caller's auto-saved draft of a form, if any",
+    access: BUYER_LAB,
+    params: draftParamsSchema,
+    response: draftResponseSchema,
+    status: 200,
+  },
+  draftSave: {
+    method: 'PUT',
+    path: '/drafts/:kind/:scopeId',
+    area: 'draft',
+    summary: "Save the caller's draft of a form (replaces it)",
+    access: BUYER_LAB,
+    params: draftParamsSchema,
+    body: saveDraftBodySchema,
+    response: draftSchema,
+    status: 200,
+  },
+  draftDelete: {
+    method: 'DELETE',
+    path: '/drafts/:kind/:scopeId',
+    area: 'draft',
+    summary: "Throw away the caller's draft of a form",
+    access: BUYER_LAB,
+    params: draftParamsSchema,
+    response: okSchema,
     status: 200,
   },
 });

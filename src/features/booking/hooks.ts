@@ -1,6 +1,6 @@
 'use client';
 
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
   BookingDetail,
   CancelBookingBody,
@@ -12,7 +12,6 @@ import type {
   RouteQueryInput,
 } from '@/contract';
 import type { NavBadges } from '@/components/shell';
-import { uploadFile } from '@/features/files/hooks';
 import { searchKeys } from '@/features/search/hooks';
 import { callApi } from '@/lib/api';
 import { toCreateBookingBody } from './forms';
@@ -145,23 +144,9 @@ export function useSlotHold() {
 export function useCreateBooking() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: async (input: {
-      draft: CreateBookingBody;
-      slotHoldId: string | null;
-      requestForm: File | null;
-      documents: readonly File[];
-    }) => {
-      const form = input.requestForm ? await uploadFile('test_request_form', input.requestForm) : null;
-      const documents = [];
-      for (const file of input.documents) documents.push(await uploadFile('booking_doc', file));
-      return callApi('bookingCreate', {
-        body: toCreateBookingBody(input.draft, {
-          slotHoldId: input.slotHoldId,
-          testRequestFormFileId: form?.id,
-          documentFileIds: documents.map((d) => d.id),
-        }),
-      });
-    },
+    /** The files were uploaded as they were picked: the body refers to them by id. */
+    mutationFn: (input: { draft: CreateBookingBody; slotHoldId: string | null }) =>
+      callApi('bookingCreate', { body: toCreateBookingBody(input.draft, { slotHoldId: input.slotHoldId }) }),
     onSuccess: (created) => {
       const booking: BookingDetail & { duplicateBatch?: unknown } = { ...created };
       delete booking.duplicateBatch;
@@ -204,4 +189,26 @@ export function useNavBadgeCounts(role: Role): NavBadges {
     };
   }
   return { '/admin/disputes': disputes.data?.total };
+}
+
+/**
+ * Which of these uploaded files can still be used: they exist and are not part of anything yet.
+ * Checked before a draft that refers to them is restored. `pending` while any check runs.
+ */
+export function useUsableFiles(ids: readonly string[], enabled: boolean): { pending: boolean; usable: ReadonlySet<string> } {
+  const checks = useQueries({
+    queries: ids.map((id) => ({
+      queryKey: ['files', id, 'usable'] as const,
+      queryFn: () => callApi('fileGet', { params: { id } }),
+      enabled,
+      retry: false,
+      staleTime: 0,
+      gcTime: 0,
+    })),
+  });
+  if (!enabled) return { pending: false, usable: new Set() };
+  return {
+    pending: checks.some((check) => check.isPending),
+    usable: new Set(ids.filter((_, i) => checks[i]?.data?.attached === false)),
+  };
 }

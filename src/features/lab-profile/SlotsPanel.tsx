@@ -29,7 +29,7 @@ function SlotCell({
       <div className="flex items-center gap-2">
         <input
           type="checkbox"
-          className="h-[18px] w-[18px] flex-none accent-accent"
+          className="h-[18px] w-[18px] flex-none cursor-pointer accent-accent disabled:cursor-not-allowed"
           aria-label={`${name}: open`}
           {...register(`cells.${index}.open`)}
         />

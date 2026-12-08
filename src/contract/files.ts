@@ -10,7 +10,8 @@
  * - `kind`: one of `FILE_KINDS`
  *
  * A file belongs to whoever uploaded it until another request attaches it to an
- * application, lab, booking, intake or report. A referenced id that does not
+ * application, lab, booking, intake or report. Until then the uploader may delete
+ * it (`DELETE /files/:id`); the sweep deletes it after `PENDING_UPLOAD_TTL_DAYS`. A referenced id that does not
  * exist, has the wrong kind, or was uploaded by someone else is refused with
  * `INVALID_FILE_REFERENCE`.
  *
@@ -22,6 +23,7 @@
  */
 import { z } from 'zod';
 import { fileKindSchema, fileRefSchema, idSchema, signedLinkSchema, timestampSchema } from './common';
+import { DRAFT_TTL_DAYS } from './drafts';
 import type { FileKind } from './enums';
 
 /** Name of the multipart part that carries the binary. */
@@ -43,6 +45,17 @@ export const FILE_KIND_CONTENT_TYPES: Record<FileKind, readonly string[]> = {
   report_pdf: PDF_CONTENT_TYPES,
   lab_application_template: PDF_CONTENT_TYPES,
 };
+
+/**
+ * How many of a user's uploads may wait, not yet attached to anything, at once. One more upload is
+ * refused with `RATE_LIMITED` until some are used or deleted (`DELETE /files/:id`).
+ */
+export const MAX_PENDING_UPLOADS = 100;
+/**
+ * Uploads still not attached after this many days are deleted by the sweep. As long as drafts last,
+ * so a draft never points at a file that is gone because of its age.
+ */
+export const PENDING_UPLOAD_TTL_DAYS = DRAFT_TTL_DAYS;
 
 /** Kinds a caller without a session may upload. */
 export const PUBLIC_FILE_KINDS = ['application_form', 'application_doc'] as const satisfies readonly FileKind[];
@@ -70,6 +83,8 @@ export type UploadedFile = z.infer<typeof uploadedFileSchema>;
  */
 export const fileLinkSchema = fileRefSchema.extend({
   createdAt: timestampSchema,
+  /** True once the file is part of an application, lab, booking, intake or report; it can no longer be used again. */
+  attached: z.boolean(),
   download: signedLinkSchema,
 });
 export type FileLink = z.infer<typeof fileLinkSchema>;

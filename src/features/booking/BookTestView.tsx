@@ -2,11 +2,12 @@
 
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
-import { Controller, useForm, useWatch } from 'react-hook-form';
+import { Controller, useForm, useWatch, type Path } from 'react-hook-form';
 import {
   DISPATCH_MODES,
   HAZARD_CLASSES,
   MAX_SAMPLES_PER_BOOKING,
+  type Draft,
   type LabDetail,
   type PublicTest,
   type SlotHold,
@@ -19,8 +20,6 @@ import {
   ErrorState,
   Field,
   FieldGrid,
-  FileListUpload,
-  FileUpload,
   FormError,
   Icon,
   Input,
@@ -36,7 +35,9 @@ import {
   TwoColumn,
   useToast,
 } from '@/components/ui';
-import { FileRow } from '@/features/files/FileRow';
+import { DraftStatus, RestoredDraftBanner } from '@/features/drafts/DraftNotices';
+import { useAutoSave, useDiscardDraft, useDraft, useForgetDraft } from '@/features/drafts/hooks';
+import { discardUpload, UploadedFileList } from '@/features/files/UploadedFiles';
 import { useLabDetail, useLabSlotAvailability } from '@/features/search/hooks';
 import { labHref, parseTestIds, selectedTests } from '@/features/search/lab';
 import { isApiError } from '@/lib/api';
@@ -45,8 +46,20 @@ import { addDays, formatBps, formatCountdown, formatDate, formatINR, plural, tod
 import { useNow } from '@/lib/use-now';
 import { estimateBooking } from './estimate';
 import { useFeeRates } from './rates';
-import { BOOKING_FIELDS, bookingDefaults, bookingResolver } from './forms';
-import { useCreateBooking, useDuplicateBatch, useSlotHold } from './hooks';
+import {
+  BOOKING_FIELDS,
+  bookingDefaults,
+  bookingResolver,
+  draftFileIds,
+  materialFormErrors,
+  materialOffers,
+  requestFormFieldPaths,
+  restoreBookingDraft,
+  toBookingDraftData,
+  type BookingFormValues,
+} from './forms';
+import { MaterialRequestForms, materialsNeedingForm } from './MaterialRequestForms';
+import { useCreateBooking, useDuplicateBatch, useSlotHold, useUsableFiles } from './hooks';
 import { DISPATCH_MODE_CHOICE, HAZARD_LABEL, slotText } from './labels';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -116,19 +129,53 @@ function EstimatePanel({ lines, sampleCount, children }: {
   );
 }
 
-function BookingForm({ lab, lines }: { lab: LabDetail; lines: readonly PublicTest[] }) {
+/**
+ * Loads the buyer's auto-saved draft for this lab first, so the form opens already filled in, and
+ * checks that the files it uploaded can still be used.
+ */
+function BookingFormWithDraft({ lab, lines }: { lab: LabDetail; lines: readonly PublicTest[] }) {
+  const draft = useDraft('booking_request', lab.id);
+  const fileIds = useMemo(() => draftFileIds(draft.data?.data), [draft.data]);
+  const files = useUsableFiles(fileIds, !draft.isPending && fileIds.length > 0);
+  // Without the draft (still loading, or the API failed) the form waits, then opens empty.
+  if (draft.isPending || files.pending) return <Loading />;
+  return <BookingForm lab={lab} lines={lines} draft={draft.data ?? null} usableFiles={files.usable} />;
+}
+
+function BookingForm({
+  lab,
+  lines,
+  draft,
+  usableFiles,
+}: {
+  lab: LabDetail;
+  lines: readonly PublicTest[];
+  draft: Draft | null;
+  usableFiles: ReadonlySet<string>;
+}) {
   const router = useRouter();
   const { toast } = useToast();
   const today = todayInKolkata();
+  // The lab's request form for each material of the chosen tests.
+  const offers = useMemo(() => materialOffers(lab, lines), [lab, lines]);
+  // Read once: later saves of the draft must not refill the form.
+  const [restored, setRestored] = useState(() =>
+    draft
+      ? { ...restoreBookingDraft(bookingDefaults(addDays(today, 3), offers), draft.data, offers, today, usableFiles), savedAt: draft.updatedAt }
+      : null,
+  );
+  // Files being uploaded: the request waits for them.
+  const [uploads, setUploads] = useState(0);
+  const onUploading = (uploading: boolean) => setUploads((n) => n + (uploading ? 1 : -1));
   const resolver = useMemo(
     () =>
       bookingResolver({
         labSiteId: lab.id,
         scopeLineIds: lines.map((line) => line.id),
-        requestFormRequired: lab.requestForm !== null,
+        offers,
         today,
       }),
-    [lab.id, lab.requestForm, lines, today],
+    [lab.id, offers, lines, today],
   );
   const {
     register,
@@ -137,14 +184,30 @@ function BookingForm({ lab, lines }: { lab: LabDetail; lines: readonly PublicTes
     setError,
     setValue,
     getValues,
+    reset,
+    trigger,
     formState: { errors },
-  } = useForm({ resolver, defaultValues: bookingDefaults(addDays(today, 3)) });
+  } = useForm({ resolver, defaultValues: restored?.values ?? bookingDefaults(addDays(today, 3), offers) });
+
+  /** The first material after `after` (then from the start) whose request form is not ready yet. */
+  const nextToFill = (after: number): number | null => {
+    const needed = materialsNeedingForm(offers);
+    const forms = getValues('requestForms');
+    const open = needed.filter((i) => Object.keys(materialFormErrors(offers[i]!, forms[i])).length > 0);
+    return open.find((i) => i > after) ?? open[0] ?? null;
+  };
+  // One material's form open at a time: the first one still to fill in.
+  const [openForm, setOpenForm] = useState<number | null>(() => nextToFill(-1));
+  const doneWithForm = async (index: number) => {
+    if (await trigger(`requestForms.${index}`)) setOpenForm(nextToFill(index));
+  };
 
   const [hold, setHold] = useState<SlotHold | null>(null);
   const [holdLapsed, setHoldLapsed] = useState(false);
   const [slotError, setSlotError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const holdSlot = useSlotHold();
+  const forgetDraft = useForgetDraft('booking_request', lab.id);
   const create = useCreateBooking();
 
   const [date, slotId, sampleCount, batchNo] = useWatch({
@@ -199,11 +262,11 @@ function BookingForm({ lab, lines }: { lab: LabDetail; lines: readonly PublicTes
 
   const submit = handleSubmit((draft) => {
     setFormError(null);
-    const { requestForm, documents } = getValues();
     create.mutate(
-      { draft, slotHoldId: hold?.holdId ?? null, requestForm, documents },
+      { draft, slotHoldId: hold?.holdId ?? null },
       {
         onSuccess: (created) => {
+          forgetDraft();
           toast(
             created.duplicateBatch
               ? `Request sent to ${lab.name}. Batch ${created.batchNo} also has an active booking with this lab (${created.duplicateBatch.code}).`
@@ -220,17 +283,62 @@ function BookingForm({ lab, lines }: { lab: LabDetail; lines: readonly PublicTes
             setFormError(`${error.message} Pick a slot again, then send the request.`);
             return;
           }
-          setFormError(applyApiError(error, setError, BOOKING_FIELDS));
+          setFormError(
+            applyApiError(error, setError, [...BOOKING_FIELDS, ...requestFormFieldPaths(offers)] as Path<BookingFormValues>[]),
+          );
         },
       },
     );
+  }, (invalid) => {
+    // Open the first material whose request form has a problem, so the buyer sees it.
+    const forms = (invalid.requestForms ?? []) as unknown as readonly unknown[];
+    const first = Array.from(forms).findIndex(Boolean);
+    if (first >= 0) setOpenForm(first);
   });
 
   const slots = availability.data?.slots ?? [];
   const busy = create.isPending;
+  const uploading = uploads > 0;
+
+  // Auto-save everything typed so far; stops once the request is being sent.
+  const allValues = useWatch({ control }) as BookingFormValues;
+  const autoSave = useAutoSave({
+    kind: 'booking_request',
+    scopeId: lab.id,
+    data: toBookingDraftData(allValues, offers),
+    enabled: !create.isPending && !create.isSuccess,
+  });
+  const discard = useDiscardDraft('booking_request', lab.id);
+  const discardDraft = () =>
+    discard.mutate(undefined, {
+      onSuccess: () => {
+        // The draft's uploads go with it.
+        const { requestForms, documents } = getValues();
+        for (const file of [...requestForms.flatMap((form) => form.file ?? []), ...documents]) discardUpload(file.id);
+        const empty = bookingDefaults(addDays(today, 3), offers);
+        dropSlot();
+        reset(empty);
+        autoSave.rebase(toBookingDraftData(empty, offers));
+        setRestored(null);
+        setOpenForm(nextToFill(-1));
+      },
+    });
 
   return (
     <form onSubmit={submit} noValidate>
+      {restored ? (
+        <div className="mb-[14px]">
+          <RestoredDraftBanner savedAt={restored.savedAt} onDiscard={discardDraft} discarding={discard.isPending}>
+            {restored.changedQuestions.length
+              ? `${lab.name} has changed ${plural(restored.changedQuestions.length, 'question')} you had answered since (${restored.changedQuestions.join(', ')}); please answer ${restored.changedQuestions.length === 1 ? 'it' : 'them'} again.`
+              : null}
+            {restored.changedQuestions.length && restored.lostFiles.length ? ' ' : null}
+            {restored.lostFiles.length
+              ? `${plural(restored.lostFiles.length, 'file')} you had uploaded can no longer be used (${restored.lostFiles.join(', ')}); please upload ${restored.lostFiles.length === 1 ? 'it' : 'them'} again.`
+              : null}
+          </RestoredDraftBanner>
+        </div>
+      ) : null}
       <TwoColumn>
         <div>
           <Panel>
@@ -343,32 +451,41 @@ function BookingForm({ lab, lines }: { lab: LabDetail; lines: readonly PublicTes
           </Panel>
           <Panel>
             <PanelHeader>
+              <h2>Test request form</h2>
+            </PanelHeader>
+            <PanelBody>
+              <MaterialRequestForms
+                control={control}
+                offers={offers}
+                errors={errors.requestForms}
+                labName={lab.name}
+                disabled={busy}
+                onUploading={onUploading}
+                open={openForm}
+                onOpen={setOpenForm}
+                onDone={(index) => void doneWithForm(index)}
+              />
+            </PanelBody>
+          </Panel>
+          <Panel>
+            <PanelHeader>
               <h2>Documents</h2>
             </PanelHeader>
             <PanelBody className="grid gap-[14px]">
-              {lab.requestForm ? (
-                <>
-                  <p className="text-[14px] text-muted">
-                    {lab.name} uses its own test request form. Download it, fill it in, and upload the filled copy.
-                  </p>
-                  <FileRow file={lab.requestForm} label="The lab’s request form" />
-                  <Field label="Filled request form" error={errors.requestForm?.message}>
-                    <Controller
-                      control={control}
-                      name="requestForm"
-                      render={({ field }) => <FileUpload value={field.value} onChange={field.onChange} disabled={busy} />}
-                    />
-                  </Field>
-                </>
-              ) : (
-                <p className="text-[14px] text-muted">This lab has no request form of its own. The details above are enough.</p>
-              )}
               <Field label="Other documents" optional hint="Drawings, specifications or a purchase order. PDF or image.">
                 <Controller
                   control={control}
                   name="documents"
                   render={({ field }) => (
-                    <FileListUpload value={field.value} onChange={field.onChange} kinds={['pdf', 'image']} maxFiles={10} disabled={busy} />
+                    <UploadedFileList
+                      kind="booking_doc"
+                      value={field.value}
+                      onChange={field.onChange}
+                      kinds={['pdf', 'image']}
+                      maxFiles={10}
+                      disabled={busy}
+                      onUploading={onUploading}
+                    />
                   )}
                 />
               </Field>
@@ -377,9 +494,12 @@ function BookingForm({ lab, lines }: { lab: LabDetail; lines: readonly PublicTes
         </div>
         <EstimatePanel lines={lines} sampleCount={sampleCount}>
           <FormError>{formError}</FormError>
-          <Button variant="primary" type="submit" className="mt-[14px] w-full" disabled={busy || holdSlot.isPending}>
-            {busy ? 'Sending…' : 'Send booking request'}
+          <Button variant="primary" type="submit" className="mt-[14px] w-full" disabled={busy || uploading || holdSlot.isPending}>
+            {busy ? 'Sending…' : uploading ? 'Uploading files…' : 'Send booking request'}
           </Button>
+          <div className="mt-2">
+            <DraftStatus status={autoSave.status} savedAt={autoSave.savedAt} />
+          </div>
         </EstimatePanel>
       </TwoColumn>
     </form>
@@ -426,7 +546,7 @@ export function BookTestView() {
             title="Book a test"
             sub={`${lab.data.name} gets your request and replies within its working hours. You pay only after the lab accepts.`}
           />
-          <BookingForm lab={lab.data} lines={lines} />
+          <BookingFormWithDraft lab={lab.data} lines={lines} />
         </>
       )}
     </>

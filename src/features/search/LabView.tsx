@@ -164,9 +164,7 @@ function LabPage({ lab, initialIds }: { lab: LabDetail; initialIds: readonly str
                 { label: 'Sample delivery', value: 'You send the sample: drop it in person or use your own courier.' },
                 {
                   label: 'Request form',
-                  value: lab.requestForm
-                    ? 'This lab has its own test request form. You download, fill and upload it while booking.'
-                    : 'No separate form needed.',
+                  value: requestFormSummary(lab.materialForms),
                 },
               ]}
             />
@@ -175,6 +173,20 @@ function LabPage({ lab, initialIds }: { lab: LabDetail; initialIds: readonly str
       </TwoColumn>
     </>
   );
+}
+
+/** How the lab takes its request forms, in one line for "About this lab". */
+function requestFormSummary(forms: LabDetail['materialForms']): string {
+  const online = forms.some((form) => form.onlineForm);
+  const pdf = forms.some((form) => form.requestForm);
+  if (!online && !pdf) return 'No separate form needed.';
+  const how =
+    online && pdf
+      ? 'You fill in the lab’s request form online or upload its PDF filled in'
+      : online
+        ? 'You fill in the lab’s request form online'
+        : 'You download the lab’s test request form, fill it in and upload it';
+  return forms.length > 1 ? `${how} while booking, one for each material you send.` : `${how} while booking.`;
 }
 
 /** The lab page: header, status banner, the tests with selection, and "About this lab". */

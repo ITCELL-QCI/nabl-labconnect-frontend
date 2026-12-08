@@ -124,6 +124,24 @@ export type FileKind = (typeof FILE_KINDS)[number];
 export const ATTACHMENT_OWNER_TYPES = ['lab_application', 'lab_site', 'booking', 'intake'] as const;
 export type AttachmentOwnerType = (typeof ATTACHMENT_OWNER_TYPES)[number];
 
+/**
+ * What a lab's buyers fill in with a booking: its PDF request form, its online
+ * form, or either one (`both`). `pdf` is the default.
+ */
+export const REQUEST_FORM_MODES = ['pdf', 'form', 'both'] as const;
+export type RequestFormMode = (typeof REQUEST_FORM_MODES)[number];
+
+/**
+ * What an auto-saved draft is of: a buyer's booking form for one lab
+ * (`booking_request`), or a lab's unsaved request form settings (`request_form_settings`).
+ */
+export const DRAFT_KINDS = ['booking_request', 'request_form_settings'] as const;
+export type DraftKind = (typeof DRAFT_KINDS)[number];
+
+/** Question types of a lab's online request form. */
+export const FORM_FIELD_TYPES = ['short_text', 'long_text', 'number', 'date', 'select', 'radio', 'checkboxes'] as const;
+export type FormFieldType = (typeof FORM_FIELD_TYPES)[number];
+
 export const PAYMENT_METHODS = ['upi', 'card', 'netbanking', 'neft_rtgs'] as const;
 export type PaymentMethod = (typeof PAYMENT_METHODS)[number];
 

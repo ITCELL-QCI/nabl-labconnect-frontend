@@ -9,6 +9,8 @@ export * from './files';
 export * from './auth';
 export * from './buyer';
 export * from './lab-application';
+export * from './request-form';
+export * from './drafts';
 export * from './lab-profile';
 export * from './search';
 export * from './payment';

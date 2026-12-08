@@ -43,6 +43,7 @@ import {
   timeOfDaySchema,
   timestampSchema,
 } from './common';
+import { requestFormAnswersSchema, requestFormResponseSchema } from './request-form';
 import { dispatchSchema } from './dispatch';
 import { disputeSchema, ratingSchema } from './dispute';
 import { BOOKING_STATUSES, type BookingStatus, type Role } from './enums';
@@ -59,6 +60,16 @@ export const transitionActorSchema = z.enum(TRANSITION_ACTORS);
 export const MAX_SAMPLES_PER_BOOKING = 20;
 /** Most tests one booking may have. */
 export const MAX_LINES_PER_BOOKING = 30;
+
+/** The request form the buyer sent for one material: the filled PDF or the answers to the online form. */
+export const bookingRequestFormSchema = z.object({
+  material: z.string(),
+  /** The buyer's filled copy of the lab's PDF. */
+  file: fileRefSchema.nullable(),
+  /** The answers to the online form, with the questions as they were when booked. */
+  responses: z.array(requestFormResponseSchema).nullable(),
+});
+export type BookingRequestForm = z.infer<typeof bookingRequestFormSchema>;
 
 /* ---------- slot hold ---------- */
 
@@ -100,8 +111,10 @@ export type SlotHold = z.infer<typeof slotHoldSchema>;
  * - `slotHoldId`: the hold made while filling the form. Without it the slot is
  *   taken directly if it still has room (`SLOT_UNAVAILABLE` otherwise); an
  *   unknown or lapsed hold is `SLOT_HOLD_EXPIRED`.
- * - `testRequestFormFileId`: the lab's request PDF, filled (kind
- *   `test_request_form`). Required when the lab has a request form template.
+ * - `requestForms`: the lab's request form for each material of the chosen tests
+ *   (`LabDetail.materialForms`): `fileId`, the PDF filled in (kind
+ *   `test_request_form`), or `answers` to the online form by question id. For a
+ *   material whose form the lab offers, exactly one of the two is required.
  * - `documentFileIds`: optional extra documents (kind `booking_doc`).
  *
  * A lab that is not bookable is `LAB_NOT_BOOKABLE`. Prices and fee rates are
@@ -126,7 +139,17 @@ export const createBookingBodySchema = z.object({
   slotId: idSchema,
   slotHoldId: z.string().min(1).max(200).optional(),
   notes: longTextSchema.optional(),
-  testRequestFormFileId: idSchema.optional(),
+  requestForms: z
+    .array(
+      z.object({
+        /** The material's name or key (`materialKey`). */
+        material: shortTextSchema,
+        fileId: idSchema.optional(),
+        answers: requestFormAnswersSchema.optional(),
+      }),
+    )
+    .max(MAX_LINES_PER_BOOKING)
+    .default([]),
   documentFileIds: fileIdsSchema.default([]),
 });
 export type CreateBookingBody = z.infer<typeof createBookingBodySchema>;
@@ -474,8 +497,8 @@ export const bookingDetailSchema = z.object({
   samples: z.array(sampleSchema).min(1),
   /** `null` when the lab never countered. */
   counter: counterSchema.nullable(),
-  /** The buyer's filled copy of the lab's request PDF. */
-  testRequestForm: fileRefSchema.nullable(),
+  /** The request form sent for each material, in the order of the lines. Materials that needed none are left out. */
+  requestForms: z.array(bookingRequestFormSchema),
   /** Extra documents the buyer attached. */
   documents: z.array(fileRefSchema),
 

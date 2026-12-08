@@ -22,6 +22,7 @@ import {
   slotLabelSchema,
   timeOfDaySchema,
 } from './common';
+import { requestFormFieldsSchema } from './request-form';
 import { labTestSchema } from './lab-profile';
 
 export const LAB_SEARCH_SORTS = ['best', 'price', 'tat', 'distance'] as const;
@@ -145,6 +146,21 @@ export const labDetailQuerySchema = z
   .refine((v) => (v.lat === undefined) === (v.lng === undefined), { message: 'Send lat and lng together' });
 export type LabDetailQuery = z.infer<typeof labDetailQuerySchema>;
 
+/**
+ * What a buyer sends with a booking for one material (`materialKey` of the tests' `product`): the
+ * lab's PDF filled in, the online form answered, or either one when both are set. When both are
+ * `null` that material needs no request form.
+ */
+export const materialFormSchema = z.object({
+  key: z.string(),
+  material: z.string(),
+  /** The PDF to download, fill and upload. Fetch the link with `GET /files/:id` (needs a login). */
+  requestForm: fileRefSchema.nullable(),
+  /** The online form, answered in the booking's `requestForms[].answers`. */
+  onlineForm: z.object({ fields: requestFormFieldsSchema }).nullable(),
+});
+export type MaterialForm = z.infer<typeof materialFormSchema>;
+
 /** `GET /labs/:id` response: the lab page. Suspended and paused labs are still returned, with `bookable: false`. */
 export const labDetailSchema = labSummarySchema.extend({
   pincode: z.string(),
@@ -154,12 +170,8 @@ export const labDetailSchema = labSummarySchema.extend({
   disciplines: z.array(z.string()),
   /** All active tests, including "price on request" ones (`pricePaise: null`), which are selectable. */
   tests: z.array(publicTestSchema),
-  /**
-   * The lab's test request PDF to download, fill and upload with the booking.
-   * `null` when the lab has none; the booking then needs no filled form.
-   * Fetch the link with `GET /files/:id` (needs a login).
-   */
-  requestForm: fileRefSchema.nullable(),
+  /** The request form of each material of `tests`, in the order the materials first appear there. */
+  materialForms: z.array(materialFormSchema),
 });
 export type LabDetail = z.infer<typeof labDetailSchema>;
 
