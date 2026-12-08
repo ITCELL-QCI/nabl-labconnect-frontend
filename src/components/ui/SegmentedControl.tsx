@@ -2,7 +2,7 @@
 
 import { useId, type ReactNode } from 'react';
 import { cx } from '@/lib/cx';
-import { useFieldControl } from './Field';
+import { useFieldControl, useFieldLabelId } from './Field';
 
 export interface SegmentOption<T extends string> {
   value: T;
@@ -32,19 +32,21 @@ export function SegmentedControl<T extends string>({
 }: SegmentedControlProps<T>) {
   const generated = useId();
   const field = useFieldControl({});
+  const labelId = useFieldLabelId();
   return (
+    // Inside a <Field> its label names the group; each radio is named by its own text only.
     <div
       role="radiogroup"
       aria-label={rest['aria-label']}
+      aria-labelledby={rest['aria-label'] ? undefined : labelId}
       aria-describedby={field['aria-describedby']}
       className={cx('flex overflow-hidden rounded-[9px] border border-line', className)}
     >
-      {options.map((option, index) => (
+      {options.map((option) => (
         <label key={option.value} className="relative flex flex-1">
           <input
             type="radio"
             className="peer pointer-events-none absolute opacity-0"
-            id={index === 0 ? field.id : undefined}
             name={name ?? generated}
             value={option.value}
             checked={option.value === value}

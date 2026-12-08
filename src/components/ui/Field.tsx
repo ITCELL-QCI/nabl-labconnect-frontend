@@ -5,12 +5,19 @@ import { cx, withOverrides } from '@/lib/cx';
 
 interface FieldContextValue {
   id: string;
+  /** The label's own id, for a control that is a group (`aria-labelledby`) rather than one input. */
+  labelId: string;
   describedBy?: string;
   invalid: boolean;
   required?: boolean;
 }
 
 const FieldContext = createContext<FieldContextValue | null>(null);
+
+/** The id of the surrounding <Field>'s label, or undefined outside a Field. */
+export function useFieldLabelId(): string | undefined {
+  return useContext(FieldContext)?.labelId;
+}
 
 /** Props a control inside <Field> should spread to be labelled and described correctly. */
 export function useFieldControl(props: { id?: string; 'aria-describedby'?: string; 'aria-invalid'?: unknown }) {
@@ -46,10 +53,11 @@ export function Field({ label, hint, error, optional, required, className, child
   const id = useId();
   const hintId = `${id}-hint`;
   const errorId = `${id}-error`;
+  const labelId = `${id}-label`;
   const describedBy = [hint ? hintId : null, error ? errorId : null].filter(Boolean).join(' ') || undefined;
   return (
     <div className={cx('flex min-w-0 flex-col gap-[5px]', className)}>
-      <label htmlFor={id} className="text-[13px] font-medium text-muted">
+      <label id={labelId} htmlFor={id} className="text-[13px] font-medium text-muted">
         {label}
         {optional ? <span className="font-normal"> (optional)</span> : null}
         {required ? (
@@ -59,7 +67,7 @@ export function Field({ label, hint, error, optional, required, className, child
           </span>
         ) : null}
       </label>
-      <FieldContext.Provider value={{ id, describedBy, invalid: Boolean(error), required }}>{children}</FieldContext.Provider>
+      <FieldContext.Provider value={{ id, labelId, describedBy, invalid: Boolean(error), required }}>{children}</FieldContext.Provider>
       {hint ? (
         <span id={hintId} className="text-[13px] text-muted">
           {hint}
