@@ -13,7 +13,7 @@ export default function LoginPage() {
       <section className="flex flex-col justify-center gap-[22px] bg-brand p-[clamp(28px,6vw,72px)] text-white">
         <Brand />
         <h1 className="max-w-[15ch] text-[clamp(30px,4.2vw,46px)] leading-[1.08] tracking-[-.03em]">
-          Find a NABL lab, book the test, get a signed report.
+          Find a NABL accredited lab, book the test, get a report.
         </h1>
         <p className="max-w-[46ch] text-[17px] text-white/[.85]">
           Search accredited labs, book and pay online, send your sample, and get the lab’s report on the same portal.
