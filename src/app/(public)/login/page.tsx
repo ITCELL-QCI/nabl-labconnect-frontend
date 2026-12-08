@@ -12,7 +12,7 @@ export default function LoginPage() {
     <div className="grid min-h-dvh grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)] max-[900px]:grid-cols-[minmax(0,1fr)]">
       <section className="flex flex-col justify-center gap-[22px] bg-brand p-[clamp(28px,6vw,72px)] text-white">
         <Brand />
-        <h1 className="max-w-[15ch] text-[clamp(30px,4.2vw,46px)] leading-[1.08] tracking-[-.03em]">
+        <h1 className="max-w-[26ch] text-balance text-[clamp(30px,3vw,46px)] leading-[1.08] tracking-[-.03em]">
           Find a NABL accredited lab, book the test, get a report.
         </h1>
         <p className="max-w-[46ch] text-[17px] text-white/[.85]">
