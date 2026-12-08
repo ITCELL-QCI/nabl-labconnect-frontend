@@ -6,6 +6,7 @@ import {
   bookingDefaults,
   bookingResolver,
   cancelResolver,
+  draftFileIds,
   counterResolver,
   materialOffers,
   rejectResolver,
@@ -22,7 +23,11 @@ const LAB = '0b8f5a0e-6f0f-4d5e-9d53-0d6f1f7f3a11';
 const TEST = '1c9f5a0e-6f0f-4d5e-9d53-0d6f1f7f3a22';
 const SLOT = '2d0f5a0e-6f0f-4d5e-9d53-0d6f1f7f3a33';
 const FILE = '3e1f5a0e-6f0f-4d5e-9d53-0d6f1f7f3a44';
-const pdf = new File(['%PDF-1.4'], 'request.pdf', { type: 'application/pdf' });
+const FILLED = '4f2f5a0e-6f0f-4d5e-9d53-0d6f1f7f3a55';
+const DOC = '5a3f5a0e-6f0f-4d5e-9d53-0d6f1f7f3a66';
+/** The buyer's filled request form and a drawing, uploaded when picked. */
+const pdf = { id: FILLED, kind: 'test_request_form' as const, name: 'request.pdf', sizeBytes: 8, contentType: 'application/pdf' };
+const doc = { id: DOC, kind: 'booking_doc' as const, name: 'drawing.png', sizeBytes: 9, contentType: 'image/png' };
 const labPdf = { id: FILE, kind: 'request_form_template' as const, name: 'trf.pdf', sizeBytes: 10, contentType: 'application/pdf' };
 
 const formFields: FormField[] = [
@@ -47,10 +52,11 @@ const filled: BookingFormValues = {
   sampleCount: '3',
   slotId: SLOT,
   requestForms: [{ key: 'tmt bars', method: 'form', file: pdf, answers: {} }],
+  documents: [doc],
 };
 
 describe('booking form', () => {
-  it('builds a body the contract accepts and adds the hold and files afterwards', async () => {
+  it('builds a body the contract accepts, with the uploaded files by id, and adds the hold afterwards', async () => {
     const { values, errors } = await resolve(bookingResolver(context), filled);
     expect(errors).toEqual({});
     expect(values).toMatchObject({
@@ -65,13 +71,9 @@ describe('booking form', () => {
       slotId: SLOT,
     });
     expect((values as CreateBookingBody).grade).toBeUndefined();
-    const body = toCreateBookingBody(values as CreateBookingBody, {
-      slotHoldId: 'hold-1',
-      requestFormFileIds: { 0: FILE },
-      documentFileIds: [FILE],
-    });
+    const body = toCreateBookingBody(values as CreateBookingBody, { slotHoldId: 'hold-1' });
     expect(createBookingBodySchema.safeParse(body).success).toBe(true);
-    expect(body).toMatchObject({ slotHoldId: 'hold-1', requestForms: [{ material: 'TMT bars', fileId: FILE }], documentFileIds: [FILE] });
+    expect(body).toMatchObject({ slotHoldId: 'hold-1', requestForms: [{ material: 'TMT bars', fileId: FILLED }], documentFileIds: [DOC] });
   });
 
   it('asks for the item, the batch and a slot', async () => {
@@ -131,11 +133,11 @@ describe('booking form', () => {
       expect((values as CreateBookingBody).requestForms).toEqual([{ material: 'TMT bars', answers: { po: 'PO-7', finish: ['Painted'] } }]);
     });
 
-    it('leaves the answers out when the buyer uploads the PDF', async () => {
+    it('sends the PDF, not the answers, when the buyer uploads it', async () => {
       const byPdf = { ...filled, requestForms: [{ key: 'tmt bars', method: 'pdf' as const, file: pdf, answers: { po: '' } }] };
       const { values, errors } = await resolve(bookingResolver(both), byPdf);
       expect(errors).toEqual({});
-      expect((values as CreateBookingBody).requestForms).toEqual([{ material: 'TMT bars', answers: undefined }]);
+      expect((values as CreateBookingBody).requestForms).toEqual([{ material: 'TMT bars', fileId: FILLED }]);
     });
 
     it('starts every question empty', () => {
@@ -190,9 +192,8 @@ describe('booking form', () => {
       };
       const result = await resolve(resolver, done);
       expect(result.errors).toEqual({});
-      const body = toCreateBookingBody(result.values as CreateBookingBody, { requestFormFileIds: { 0: FILE } });
-      expect(body.requestForms).toEqual([
-        { material: 'TMT bars', fileId: FILE },
+      expect((result.values as CreateBookingBody).requestForms).toEqual([
+        { material: 'TMT bars', fileId: FILLED },
         { material: 'PVC pipes', answers: { po: 'PO-1', finish: [] } },
       ]);
     });
@@ -215,22 +216,36 @@ describe('booking draft', () => {
     hazardClass: 'flammable' as const,
     requestedDate: '2026-12-05',
     slotId: SLOT,
-    documents: [pdf],
+    documents: [doc],
     requestForms: [{ key: 'tmt bars', method: 'pdf', file: pdf, answers: { po: 'PO-7', cond: 'Sealed', finish: ['Painted'] } }],
   };
+  const usable = new Set([FILLED, DOC]);
   const saved = () => JSON.parse(JSON.stringify(toBookingDraftData(typed, offers))) as unknown;
   const withFields = (formFields: FormField[]) => [material({ formFields })];
 
-  it('keeps what was typed and answered, never the files or the slot', () => {
+  it('keeps what was typed and answered and the uploaded files by reference, never the slot', () => {
     const data = toBookingDraftData(typed, offers);
     expect(data).toMatchObject({ itemName: 'TMT bars', batchNo: 'HT-1', hazardClass: 'flammable', requestedDate: '2026-12-05' });
     expect(data).not.toHaveProperty('slotId');
-    expect(data).not.toHaveProperty('documents');
+    expect(data.documents).toEqual([doc]);
     const forms = data.requestForms as Record<string, { method: string; answers: object; file?: unknown }>;
     expect(Object.keys(forms)).toEqual(['tmt bars']);
     expect(forms['tmt bars']!.method).toBe('pdf');
-    expect(forms['tmt bars']).not.toHaveProperty('file');
+    expect(forms['tmt bars']!.file).toEqual(pdf);
     expect(Object.keys(forms['tmt bars']!.answers)).toEqual(['po', 'cond', 'finish']);
+    expect(draftFileIds(saved())).toEqual([FILLED, DOC]);
+  });
+
+  it('brings back only the files that can still be used, and names the others', () => {
+    const lost = restoreBookingDraft(defaults, saved(), offers, today, new Set([DOC]));
+    expect(lost.values.requestForms[0]!.file).toBeNull();
+    expect(lost.values.documents).toEqual([doc]);
+    expect(lost.lostFiles).toEqual(['request.pdf']);
+    // A reference of the wrong kind is not a file of this form.
+    const wrongKind = saved() as { documents: { kind: string }[] };
+    wrongKind.documents[0]!.kind = 'report_pdf';
+    expect(draftFileIds(wrongKind)).toEqual([FILLED]);
+    expect(restoreBookingDraft(defaults, wrongKind, offers, today, usable).values.documents).toEqual([]);
   });
 
   it('matches questions whatever the order of their keys (the API stores the draft as jsonb)', () => {
@@ -243,11 +258,12 @@ describe('booking draft', () => {
   });
 
   it('brings everything back while the lab’s form is unchanged', () => {
-    const { values, changedQuestions } = restoreBookingDraft(defaults, saved(), offers, today);
-    expect(changedQuestions).toEqual([]);
+    const { values, changedQuestions, lostFiles } = restoreBookingDraft(defaults, saved(), offers, today, usable);
+    expect([changedQuestions, lostFiles]).toEqual([[], []]);
     expect(values).toMatchObject({ itemName: 'TMT bars', batchNo: 'HT-1', hazardClass: 'flammable', requestedDate: '2026-12-05', slotId: '' });
+    expect(values.documents).toEqual([doc]);
     expect(values.requestForms).toEqual([
-      { key: 'tmt bars', method: 'pdf', file: null, answers: { po: 'PO-7', cond: 'Sealed', finish: ['Painted'] } },
+      { key: 'tmt bars', method: 'pdf', file: pdf, answers: { po: 'PO-7', cond: 'Sealed', finish: ['Painted'] } },
     ]);
   });
 

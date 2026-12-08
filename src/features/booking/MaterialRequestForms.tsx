@@ -2,8 +2,9 @@
 
 import { Controller, useWatch, type Control, type FieldErrors } from 'react-hook-form';
 import type { CreateBookingBody } from '@/contract';
-import { AccordionItem, Button, Chip, Field, FileUpload, FormError, Icon, SegmentedControl } from '@/components/ui';
+import { AccordionItem, Button, Chip, Field, FormError, Icon, SegmentedControl } from '@/components/ui';
 import { FileRow } from '@/features/files/FileRow';
+import { UploadedFileInput } from '@/features/files/UploadedFiles';
 import { RequestFormFields } from '@/features/request-form/RequestFormFields';
 import { materialFormErrors, requestFormMethodOf, type BookingFormValues, type MaterialOffer } from './forms';
 
@@ -18,6 +19,8 @@ interface MaterialRequestFormsProps {
   errors: FieldErrors<BookingFormValues>['requestForms'];
   labName: string;
   disabled: boolean;
+  /** Told when a filled PDF starts and ends uploading. */
+  onUploading: (uploading: boolean) => void;
   /** The material whose form is open, by index; null when all are closed. */
   open: number | null;
   onOpen: (index: number | null) => void;
@@ -29,7 +32,17 @@ interface MaterialRequestFormsProps {
  * The lab's request form for each material of the chosen tests, one accordion item per material.
  * The buyer fills one, presses Done, and the next one opens; each header says whether it is ready.
  */
-export function MaterialRequestForms({ control, offers, errors, labName, disabled, open, onOpen, onDone }: MaterialRequestFormsProps) {
+export function MaterialRequestForms({
+  control,
+  offers,
+  errors,
+  labName,
+  disabled,
+  onUploading,
+  open,
+  onOpen,
+  onDone,
+}: MaterialRequestFormsProps) {
   const values = useWatch({ control, name: 'requestForms' });
   const needed = materialsNeedingForm(offers);
 
@@ -68,7 +81,15 @@ export function MaterialRequestForms({ control, offers, errors, labName, disable
               )
             }
           >
-            <MaterialForm control={control} index={index} offer={offer} errors={errors?.[index]} labName={labName} disabled={disabled} />
+            <MaterialForm
+              control={control}
+              index={index}
+              offer={offer}
+              errors={errors?.[index]}
+              labName={labName}
+              disabled={disabled}
+              onUploading={onUploading}
+            />
             <div className="mt-[14px]">
               <Button disabled={disabled} onClick={() => onDone(index)}>
                 {next === undefined ? 'Done' : `Done, next: ${offers[next]!.name}`}
@@ -88,6 +109,7 @@ function MaterialForm({
   errors,
   labName,
   disabled,
+  onUploading,
 }: {
   control: Control<BookingFormValues, unknown, CreateBookingBody>;
   index: number;
@@ -95,6 +117,7 @@ function MaterialForm({
   errors: NonNullable<FieldErrors<BookingFormValues>['requestForms']>[number];
   labName: string;
   disabled: boolean;
+  onUploading: (uploading: boolean) => void;
 }) {
   const chosen = useWatch({ control, name: `requestForms.${index}.method` });
   const method = requestFormMethodOf(offer, chosen ?? 'form');
@@ -144,7 +167,15 @@ function MaterialForm({
             <Controller
               control={control}
               name={`requestForms.${index}.file`}
-              render={({ field }) => <FileUpload value={field.value} onChange={field.onChange} disabled={disabled} />}
+              render={({ field }) => (
+                <UploadedFileInput
+                  kind="test_request_form"
+                  value={field.value}
+                  onChange={field.onChange}
+                  disabled={disabled}
+                  onUploading={onUploading}
+                />
+              )}
             />
           </Field>
         </>

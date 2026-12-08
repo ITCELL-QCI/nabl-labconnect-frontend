@@ -1158,6 +1158,16 @@ export const ROUTES = defineRoutes({
     response: fileLinkSchema,
     status: 200,
   },
+  fileDelete: {
+    method: 'DELETE',
+    path: '/files/:id',
+    area: 'files',
+    summary: "Delete one of the caller's uploads that is not attached to anything yet",
+    access: ANY_ROLE,
+    params: idParamsSchema,
+    response: okSchema,
+    status: 200,
+  },
   notificationsList: {
     method: 'GET',
     path: '/notifications',

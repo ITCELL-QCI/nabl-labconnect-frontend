@@ -30,13 +30,13 @@ export interface MaterialFormValues {
   /** `materialKey` of the material. */
   key: string;
   method: RequestFormMethod;
-  /** The lab's request PDF, filled in. */
-  file: File | null;
+  /** The lab's request PDF, filled in: uploaded as soon as it is picked. */
+  file: FileRef | null;
   /** Answers to the lab's online form, by question id. */
   answers: RequestFormAnswers;
 }
 
-/** What the inputs of the booking form hold. Names match the request body; the files are sent first. */
+/** What the inputs of the booking form hold. Names match the request body; files are uploaded when picked. */
 export interface BookingFormValues {
   itemName: string;
   grade: string;
@@ -50,8 +50,8 @@ export interface BookingFormValues {
   notes: string;
   /** One per material of the chosen tests, in the order of `materialOffers`. */
   requestForms: MaterialFormValues[];
-  /** Optional extra documents. */
-  documents: File[];
+  /** Optional extra documents, uploaded when picked. */
+  documents: FileRef[];
 }
 
 export const BOOKING_FIELDS = [
@@ -141,7 +141,7 @@ export interface BookingFormContext {
   today: string;
 }
 
-/** The typed part of `POST /bookings`; file ids and the slot hold are added by `toCreateBookingBody`. */
+/** `POST /bookings` but for the slot hold, which `toCreateBookingBody` adds. */
 export function toBookingDraft(
   values: BookingFormValues,
   context: Pick<BookingFormContext, 'labSiteId' | 'scopeLineIds'> & Partial<Pick<BookingFormContext, 'offers'>>,
@@ -164,8 +164,10 @@ export function toBookingDraft(
     requestForms: offers.map((offer, i) => {
       const form = values.requestForms[i];
       const method = requestFormMethodOf(offer, form?.method ?? 'form');
+      if (method === 'pdf') return { material: offer.name, fileId: form?.file?.id };
       return { material: offer.name, answers: method === 'form' ? (form?.answers ?? {}) : undefined };
     }),
+    documentFileIds: values.documents.map((file) => file.id),
   };
 }
 
@@ -213,28 +215,14 @@ export function bookingResolver(context: BookingFormContext): Resolver<BookingFo
   };
 }
 
-/** The `POST /bookings` body once the files are uploaded and the slot is held. */
-export function toCreateBookingBody(
-  draft: CreateBookingBody,
-  extras: {
-    slotHoldId?: string | null;
-    /** Uploaded filled PDFs by the index of their material in `draft.requestForms`. */
-    requestFormFileIds?: Readonly<Record<number, string>>;
-    documentFileIds?: readonly string[];
-  },
-): CreateBookingBody {
-  const fileIds = extras.requestFormFileIds ?? {};
-  return {
-    ...draft,
-    slotHoldId: extras.slotHoldId ?? undefined,
-    requestForms: draft.requestForms.map((form, i) => (fileIds[i] ? { material: form.material, fileId: fileIds[i] } : form)),
-    documentFileIds: [...(extras.documentFileIds ?? [])],
-  };
+/** The `POST /bookings` body with the slot hold, if there is one. */
+export function toCreateBookingBody(draft: CreateBookingBody, extras: { slotHoldId?: string | null }): CreateBookingBody {
+  return { ...draft, slotHoldId: extras.slotHoldId ?? undefined };
 }
 
 /* ---------- auto-saved draft ---------- */
 
-/** Typed inputs a booking draft keeps. Files, the slot and its hold are never kept. */
+/** Typed inputs a booking draft keeps. The slot and its hold are never kept; uploaded files are, by reference. */
 const DRAFT_TEXT_KEYS = ['itemName', 'grade', 'batchNo', 'sampleCount', 'qtyPerSample', 'notes'] as const;
 
 /** A question as the buyer saw it when answering; a change to any part means the answer no longer fits. */
@@ -268,11 +256,15 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 /**
- * What the booking form's draft holds: the typed inputs and, by material, the chosen method and
- * each answer with its question.
+ * What the booking form's draft holds: the typed inputs, the uploaded documents and, by material,
+ * the chosen method, the uploaded PDF and each answer with its question. Files are kept by
+ * reference only, never their bytes, so the draft stays small.
  */
 export function toBookingDraftData(values: BookingFormValues, offers: readonly MaterialOffer[]): Record<string, unknown> {
-  const requestForms: Record<string, { method: RequestFormMethod; answers: Record<string, { answer: string | string[]; question: QuestionPrint }> }> = {};
+  const requestForms: Record<
+    string,
+    { method: RequestFormMethod; file: FileRef | null; answers: Record<string, { answer: string | string[]; question: QuestionPrint }> }
+  > = {};
   offers.forEach((offer, i) => {
     const form = values.requestForms[i];
     if (!form) return;
@@ -281,7 +273,7 @@ export function toBookingDraftData(values: BookingFormValues, offers: readonly M
       const answer = form.answers[field.id];
       if (answer !== undefined && !isBlankAnswer(answer)) answers[field.id] = { answer, question: printOf(field) };
     }
-    requestForms[offer.key] = { method: form.method, answers };
+    requestForms[offer.key] = { method: form.method, file: form.file ?? null, answers };
   });
   return {
     ...Object.fromEntries(DRAFT_TEXT_KEYS.map((key) => [key, values[key]])),
@@ -289,7 +281,28 @@ export function toBookingDraftData(values: BookingFormValues, offers: readonly M
     dispatchMode: values.dispatchMode,
     requestedDate: values.requestedDate,
     requestForms,
+    documents: values.documents ?? [],
   };
+}
+
+/** A file reference of `kind` as a draft holds it, or null. */
+function fileRefOf(value: unknown, kind: FileRef['kind']): FileRef | null {
+  if (!isRecord(value)) return null;
+  const { id, name, sizeBytes, contentType } = value;
+  if (value.kind !== kind || typeof id !== 'string' || typeof name !== 'string' || typeof contentType !== 'string') return null;
+  if (typeof sizeBytes !== 'number') return null;
+  return { id, kind, name, sizeBytes, contentType };
+}
+
+/** Ids of the uploaded files a booking draft refers to, to check they can still be used before it is restored. */
+export function draftFileIds(data: unknown): string[] {
+  if (!isRecord(data)) return [];
+  const forms = isRecord(data.requestForms) ? Object.values(data.requestForms) : [];
+  const files = [
+    ...forms.map((entry) => (isRecord(entry) ? fileRefOf(entry.file, 'test_request_form') : null)),
+    ...(Array.isArray(data.documents) ? data.documents.map((doc: unknown) => fileRefOf(doc, 'booking_doc')) : []),
+  ];
+  return [...new Set(files.flatMap((file) => (file ? [file.id] : [])))];
 }
 
 export interface RestoredBookingDraft {
@@ -299,26 +312,36 @@ export interface RestoredBookingDraft {
    * left out. With several materials each is followed by its material.
    */
   changedQuestions: string[];
+  /** Names of uploaded files that are gone or already used, to upload again. */
+  lostFiles: string[];
 }
 
 /**
  * Fills the booking form from a saved draft. Only known inputs of the right type come back. Left out:
- * an arrival date that is no longer after today, and any answer whose question the lab has changed
- * (label, type, required or options) or removed since; that question starts empty again.
+ * an arrival date that is no longer after today; any answer whose question the lab has changed
+ * (label, type, required or options) or removed since, so that question starts empty again; and any
+ * uploaded file not in `usableFiles` (gone, or already part of a booking).
  */
 export function restoreBookingDraft(
   defaults: BookingFormValues,
   data: unknown,
   offers: readonly MaterialOffer[],
   today: string,
+  usableFiles: ReadonlySet<string> = new Set(),
 ): RestoredBookingDraft {
   const values: BookingFormValues = {
     ...defaults,
     requestForms: defaults.requestForms.map((form) => ({ ...form, answers: { ...form.answers } })),
   };
   const changedQuestions: string[] = [];
-  if (!isRecord(data)) return { values, changedQuestions };
+  const lostFiles: string[] = [];
+  if (!isRecord(data)) return { values, changedQuestions, lostFiles };
   const saved = data;
+  /** The file if it can still be used; otherwise its name goes on the list to upload again. */
+  const usable = (file: FileRef | null) => {
+    if (file && !usableFiles.has(file.id)) lostFiles.push(file.name);
+    return file && usableFiles.has(file.id) ? file : null;
+  };
 
   for (const key of DRAFT_TEXT_KEYS) {
     if (typeof saved[key] === 'string') values[key] = saved[key];
@@ -335,6 +358,7 @@ export function restoreBookingDraft(
     const form = values.requestForms[i];
     if (!isRecord(entry) || !form) return;
     if (entry.method === 'form' || entry.method === 'pdf') form.method = entry.method;
+    form.file = usable(fileRefOf(entry.file, 'test_request_form'));
     const fields = new Map((offer.formFields ?? []).map((field) => [field.id, field]));
     for (const [id, answered] of Object.entries(isRecord(entry.answers) ? entry.answers : {})) {
       const { answer, question } = (isRecord(answered) ? answered : {}) as { answer?: unknown; question?: { label?: unknown } };
@@ -352,7 +376,9 @@ export function restoreBookingDraft(
       }
     }
   });
-  return { values, changedQuestions };
+  const documents = Array.isArray(saved.documents) ? saved.documents.map((doc: unknown) => fileRefOf(doc, 'booking_doc')) : [];
+  values.documents = documents.flatMap((doc) => usable(doc) ?? []).slice(0, 10);
+  return { values, changedQuestions, lostFiles };
 }
 
 /* ---------- reject ---------- */

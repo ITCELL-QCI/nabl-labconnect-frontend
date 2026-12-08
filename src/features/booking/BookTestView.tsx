@@ -20,7 +20,6 @@ import {
   ErrorState,
   Field,
   FieldGrid,
-  FileListUpload,
   FormError,
   Icon,
   Input,
@@ -38,6 +37,7 @@ import {
 } from '@/components/ui';
 import { DraftStatus, RestoredDraftBanner } from '@/features/drafts/DraftNotices';
 import { useAutoSave, useDiscardDraft, useDraft, useForgetDraft } from '@/features/drafts/hooks';
+import { discardUpload, UploadedFileList } from '@/features/files/UploadedFiles';
 import { useLabDetail, useLabSlotAvailability } from '@/features/search/hooks';
 import { labHref, parseTestIds, selectedTests } from '@/features/search/lab';
 import { isApiError } from '@/lib/api';
@@ -50,16 +50,16 @@ import {
   BOOKING_FIELDS,
   bookingDefaults,
   bookingResolver,
+  draftFileIds,
   materialFormErrors,
   materialOffers,
   requestFormFieldPaths,
-  requestFormMethodOf,
   restoreBookingDraft,
   toBookingDraftData,
   type BookingFormValues,
 } from './forms';
 import { MaterialRequestForms, materialsNeedingForm } from './MaterialRequestForms';
-import { useCreateBooking, useDuplicateBatch, useSlotHold } from './hooks';
+import { useCreateBooking, useDuplicateBatch, useSlotHold, useUsableFiles } from './hooks';
 import { DISPATCH_MODE_CHOICE, HAZARD_LABEL, slotText } from './labels';
 
 const DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -129,15 +129,30 @@ function EstimatePanel({ lines, sampleCount, children }: {
   );
 }
 
-/** Loads the buyer's auto-saved draft for this lab first, so the form opens already filled in. */
+/**
+ * Loads the buyer's auto-saved draft for this lab first, so the form opens already filled in, and
+ * checks that the files it uploaded can still be used.
+ */
 function BookingFormWithDraft({ lab, lines }: { lab: LabDetail; lines: readonly PublicTest[] }) {
   const draft = useDraft('booking_request', lab.id);
+  const fileIds = useMemo(() => draftFileIds(draft.data?.data), [draft.data]);
+  const files = useUsableFiles(fileIds, !draft.isPending && fileIds.length > 0);
   // Without the draft (still loading, or the API failed) the form waits, then opens empty.
-  if (draft.isPending) return <Loading />;
-  return <BookingForm lab={lab} lines={lines} draft={draft.data ?? null} />;
+  if (draft.isPending || files.pending) return <Loading />;
+  return <BookingForm lab={lab} lines={lines} draft={draft.data ?? null} usableFiles={files.usable} />;
 }
 
-function BookingForm({ lab, lines, draft }: { lab: LabDetail; lines: readonly PublicTest[]; draft: Draft | null }) {
+function BookingForm({
+  lab,
+  lines,
+  draft,
+  usableFiles,
+}: {
+  lab: LabDetail;
+  lines: readonly PublicTest[];
+  draft: Draft | null;
+  usableFiles: ReadonlySet<string>;
+}) {
   const router = useRouter();
   const { toast } = useToast();
   const today = todayInKolkata();
@@ -145,8 +160,13 @@ function BookingForm({ lab, lines, draft }: { lab: LabDetail; lines: readonly Pu
   const offers = useMemo(() => materialOffers(lab, lines), [lab, lines]);
   // Read once: later saves of the draft must not refill the form.
   const [restored, setRestored] = useState(() =>
-    draft ? { ...restoreBookingDraft(bookingDefaults(addDays(today, 3), offers), draft.data, offers, today), savedAt: draft.updatedAt } : null,
+    draft
+      ? { ...restoreBookingDraft(bookingDefaults(addDays(today, 3), offers), draft.data, offers, today, usableFiles), savedAt: draft.updatedAt }
+      : null,
   );
+  // Files being uploaded: the request waits for them.
+  const [uploads, setUploads] = useState(0);
+  const onUploading = (uploading: boolean) => setUploads((n) => n + (uploading ? 1 : -1));
   const resolver = useMemo(
     () =>
       bookingResolver({
@@ -242,15 +262,8 @@ function BookingForm({ lab, lines, draft }: { lab: LabDetail; lines: readonly Pu
 
   const submit = handleSubmit((draft) => {
     setFormError(null);
-    const { requestForms, documents } = getValues();
-    // The filled PDFs of the materials sent that way, uploaded before the request.
-    const pdfs: Record<number, File> = {};
-    offers.forEach((offer, i) => {
-      const form = requestForms[i];
-      if (form?.file && requestFormMethodOf(offer, form.method) === 'pdf') pdfs[i] = form.file;
-    });
     create.mutate(
-      { draft, slotHoldId: hold?.holdId ?? null, requestForms: pdfs, documents },
+      { draft, slotHoldId: hold?.holdId ?? null },
       {
         onSuccess: (created) => {
           forgetDraft();
@@ -285,6 +298,7 @@ function BookingForm({ lab, lines, draft }: { lab: LabDetail; lines: readonly Pu
 
   const slots = availability.data?.slots ?? [];
   const busy = create.isPending;
+  const uploading = uploads > 0;
 
   // Auto-save everything typed so far; stops once the request is being sent.
   const allValues = useWatch({ control }) as BookingFormValues;
@@ -298,6 +312,9 @@ function BookingForm({ lab, lines, draft }: { lab: LabDetail; lines: readonly Pu
   const discardDraft = () =>
     discard.mutate(undefined, {
       onSuccess: () => {
+        // The draft's uploads go with it.
+        const { requestForms, documents } = getValues();
+        for (const file of [...requestForms.flatMap((form) => form.file ?? []), ...documents]) discardUpload(file.id);
         const empty = bookingDefaults(addDays(today, 3), offers);
         dropSlot();
         reset(empty);
@@ -314,6 +331,10 @@ function BookingForm({ lab, lines, draft }: { lab: LabDetail; lines: readonly Pu
           <RestoredDraftBanner savedAt={restored.savedAt} onDiscard={discardDraft} discarding={discard.isPending}>
             {restored.changedQuestions.length
               ? `${lab.name} has changed ${plural(restored.changedQuestions.length, 'question')} you had answered since (${restored.changedQuestions.join(', ')}); please answer ${restored.changedQuestions.length === 1 ? 'it' : 'them'} again.`
+              : null}
+            {restored.changedQuestions.length && restored.lostFiles.length ? ' ' : null}
+            {restored.lostFiles.length
+              ? `${plural(restored.lostFiles.length, 'file')} you had uploaded can no longer be used (${restored.lostFiles.join(', ')}); please upload ${restored.lostFiles.length === 1 ? 'it' : 'them'} again.`
               : null}
           </RestoredDraftBanner>
         </div>
@@ -439,6 +460,7 @@ function BookingForm({ lab, lines, draft }: { lab: LabDetail; lines: readonly Pu
                 errors={errors.requestForms}
                 labName={lab.name}
                 disabled={busy}
+                onUploading={onUploading}
                 open={openForm}
                 onOpen={setOpenForm}
                 onDone={(index) => void doneWithForm(index)}
@@ -455,7 +477,15 @@ function BookingForm({ lab, lines, draft }: { lab: LabDetail; lines: readonly Pu
                   control={control}
                   name="documents"
                   render={({ field }) => (
-                    <FileListUpload value={field.value} onChange={field.onChange} kinds={['pdf', 'image']} maxFiles={10} disabled={busy} />
+                    <UploadedFileList
+                      kind="booking_doc"
+                      value={field.value}
+                      onChange={field.onChange}
+                      kinds={['pdf', 'image']}
+                      maxFiles={10}
+                      disabled={busy}
+                      onUploading={onUploading}
+                    />
                   )}
                 />
               </Field>
@@ -464,8 +494,8 @@ function BookingForm({ lab, lines, draft }: { lab: LabDetail; lines: readonly Pu
         </div>
         <EstimatePanel lines={lines} sampleCount={sampleCount}>
           <FormError>{formError}</FormError>
-          <Button variant="primary" type="submit" className="mt-[14px] w-full" disabled={busy || holdSlot.isPending}>
-            {busy ? 'Sending…' : 'Send booking request'}
+          <Button variant="primary" type="submit" className="mt-[14px] w-full" disabled={busy || uploading || holdSlot.isPending}>
+            {busy ? 'Sending…' : uploading ? 'Uploading files…' : 'Send booking request'}
           </Button>
           <div className="mt-2">
             <DraftStatus status={autoSave.status} savedAt={autoSave.savedAt} />

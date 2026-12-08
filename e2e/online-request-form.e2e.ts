@@ -1,6 +1,6 @@
 import type { Page } from '@playwright/test';
 import { addLabTest, fillOnlineRequestForm, findLabAndSelectTest, LAB_MATERIAL, labAndBuyer, sendBookingRequest } from './flows';
-import { ADMIN, panel, runId, signIn, expect, test, visit } from './support';
+import { ADMIN, chooseFile, panel, pdf, runId, signIn, expect, test, visit } from './support';
 
 const RESTORED = /We restored your unsaved changes/;
 const PIPES = 'PVC pipes';
@@ -76,14 +76,36 @@ test('a buyer answers the lab’s online request form for each material and the 
     await expect(steelForm).toContainText('To fill in');
   });
 
-  await test.step('the buyer’s half-filled form comes back after a reload', async () => {
+  await test.step('the buyer’s half-filled form comes back after a reload, uploaded files included', async () => {
     await buyerPage.getByLabel('Item name').fill('TMT bars, 16 mm');
     await buyerPage.getByLabel('Customer / organisation name').fill(`Apex Auto ${id}`);
     await buyerPage.getByLabel('Remarks').fill('Handle with care');
-    await expect(buyerPage.getByText(/Draft saved/)).toBeVisible();
+    // Files are uploaded as soon as they are picked, so the draft can keep them.
+    await buyerPage.getByRole('radio', { name: 'Upload filled PDF' }).check({ force: true });
+    await chooseFile(buyerPage, buyerPage.getByRole('button', { name: 'Filled request form' }), pdf('filled-steel.pdf', `Filled ${id}`));
+    await expect(buyerPage.getByRole('button', { name: 'Open filled-steel.pdf' })).toBeVisible();
+    const savedWithFiles = buyerPage.waitForResponse(
+      (response) => response.request().method() === 'PUT' && response.url().includes('/drafts/') && response.ok(),
+    );
+    await chooseFile(buyerPage, buyerPage.getByRole('button', { name: /Other documents/ }), pdf('drawing.pdf', `Drawing ${id}`));
+    await expect(buyerPage.getByRole('button', { name: 'Open drawing.pdf' })).toBeVisible();
+    await savedWithFiles;
+
     await buyerPage.reload();
     await expect(buyerPage.getByText(RESTORED)).toBeVisible();
     await expect(buyerPage.getByLabel('Item name')).toHaveValue('TMT bars, 16 mm');
+    // With its PDF attached the steel form is done, so the pipes' form opens; the buyer goes back to it.
+    await expect(steelForm).toContainText('Done');
+    await expect(pipesForm).toHaveAttribute('aria-expanded', 'true');
+    await steelForm.click();
+    await expect(buyerPage.getByRole('radio', { name: 'Upload filled PDF' })).toBeChecked();
+    await expect(buyerPage.getByRole('button', { name: 'Open filled-steel.pdf' })).toBeVisible();
+    await expect(buyerPage.getByRole('button', { name: 'Open drawing.pdf' })).toBeVisible();
+
+    // Removing the PDF deletes it; the buyer goes back to the online form, answers kept.
+    await buyerPage.getByRole('button', { name: 'Remove filled-steel.pdf' }).click();
+    await expect(buyerPage.getByRole('button', { name: 'Open filled-steel.pdf' })).toHaveCount(0);
+    await buyerPage.getByRole('radio', { name: 'Fill in online' }).check({ force: true });
     await expect(buyerPage.getByLabel('Customer / organisation name')).toHaveValue(`Apex Auto ${id}`);
     await expect(buyerPage.getByLabel('Remarks')).toHaveValue('Handle with care');
   });
@@ -147,5 +169,7 @@ test('a buyer answers the lab’s online request form for each material and the 
     await expect(answers.getByText('Sealed').first()).toBeVisible();
     await expect(answers.getByText('Purchase order number').first()).toBeVisible();
     await expect(answers.getByText('Not answered').first()).toBeVisible();
+    // The drawing uploaded before the reload went with the booking.
+    await expect(labPage.getByText('drawing.pdf')).toBeVisible();
   });
 });

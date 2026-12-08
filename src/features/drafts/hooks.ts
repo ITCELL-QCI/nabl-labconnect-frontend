@@ -40,6 +40,12 @@ export function useForgetDraft(kind: DraftKind, scopeId: string) {
 
 export type DraftSaveStatus = 'idle' | 'saving' | 'saved' | 'error';
 
+/** Largest request body the browser sends with `keepalive` is 64 KB; the rest of the request needs room too. */
+const KEEPALIVE_MAX_BYTES = 60 * 1024;
+
+/** True when a draft is small enough to send with `keepalive`, so it still arrives after the tab closes. */
+export const fitsKeepalive = (serialized: string) => new TextEncoder().encode(serialized).length <= KEEPALIVE_MAX_BYTES;
+
 /**
  * Saves `data` as the draft a second after it stops changing, and at once when the tab is hidden
  * or closed. Nothing is sent while `enabled` is false, or while `data` equals what is saved: at first
@@ -101,7 +107,9 @@ export function useAutoSave({
   useEffect(() => {
     const flush = () => {
       const { serialized: now, enabled: on } = latest.current;
-      if (on && now !== saved.current) void save(now, true).catch(() => undefined);
+      // Browsers refuse a keepalive request over 64 KB. A bigger draft goes as a plain request:
+      // it finishes when the tab is only hidden, and may be cut off when it closes.
+      if (on && now !== saved.current) void save(now, fitsKeepalive(now)).catch(() => undefined);
     };
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') flush();
