@@ -22,12 +22,30 @@ export const isChoiceField = (type: FormFieldType): boolean => CHOICE_FIELD_TYPE
 
 const optionSchema = z.string().trim().min(1).max(200);
 
+/**
+ * Names an object already has (`constructor`, `toString`, `__proto__`, ...). A question with such an
+ * id would read the object's own property as its answer, so these ids are refused.
+ */
+const RESERVED_IDS = new Set(Object.getOwnPropertyNames(Object.prototype));
+
+/** The answer to question `id`, never a property every object has. */
+export const answerTo = (answers: RequestFormAnswers, id: string): RequestFormAnswers[string] | undefined =>
+  Object.hasOwn(answers, id) ? answers[id] : undefined;
+
+/** True for a real calendar date written `YYYY-MM-DD`: `2026-02-31` is not one. */
+export function isCalendarDate(value: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 /** One question. `id` is stable across edits so answers stay matched to it. */
 export const formFieldSchema = z
   .object({
     id: z
       .string()
-      .regex(/^[a-z0-9_-]{1,40}$/, 'Use 1 to 40 lowercase letters, digits, - or _'),
+      .regex(/^[a-z][a-z0-9_-]{0,39}$/, 'Start with a lowercase letter; use up to 40 lowercase letters, digits, - or _')
+      .refine((id) => !RESERVED_IDS.has(id), 'This id is reserved; pick another'),
     label: z.string().trim().min(1).max(200),
     type: formFieldTypeSchema,
     required: z.boolean(),
@@ -124,7 +142,7 @@ export function checkRequestFormAnswers(fields: RequestFormFields, answers: Requ
     if (!known.has(id)) issues.push({ fieldId: id, message: 'Not a question of this form' });
   }
   for (const field of fields) {
-    const answer = answers[field.id];
+    const answer = answerTo(answers, field.id);
     if (isBlank(answer)) {
       if (field.required) issues.push({ fieldId: field.id, message: 'Answer this question' });
       continue;
@@ -147,7 +165,7 @@ function answerProblem(field: FormField, answer: string | string[]): string | nu
     case 'number':
       return /^-?\d+(\.\d+)?$/.test(value) ? null : 'Enter a number';
     case 'date':
-      return /^\d{4}-\d{2}-\d{2}$/.test(value) && !Number.isNaN(Date.parse(value)) ? null : 'Enter a date';
+      return isCalendarDate(value) ? null : 'Enter a date';
     case 'select':
     case 'radio':
       return field.options?.includes(value) ? null : 'Pick one of the options';
@@ -161,7 +179,7 @@ function answerProblem(field: FormField, answer: string | string[]): string | nu
 /** The copy kept on the booking: every question with its answer, trimmed. */
 export function toRequestFormResponses(fields: RequestFormFields, answers: RequestFormAnswers): RequestFormResponse[] {
   return fields.map((f) => {
-    const answer = answers[f.id];
+    const answer = answerTo(answers, f.id);
     if (f.type === 'checkboxes') return { label: f.label, type: f.type, answer: Array.isArray(answer) ? answer : [] };
     return { label: f.label, type: f.type, answer: typeof answer === 'string' ? answer.trim() : '' };
   });
