@@ -10,7 +10,10 @@ export interface LabBanner {
   text: string;
 }
 
-type BannerInput = Pick<LabDetail, 'accreditationStatus' | 'acceptingBookings' | 'bookable' | 'validTo'>;
+type BannerInput = Pick<LabDetail, 'accreditationStatus' | 'acceptingBookings' | 'bookable' | 'validTo'> & {
+  /** Approved accreditation extension end date (NABL §2), or null/absent. */
+  extensionValidTo?: string | null;
+};
 
 /** The status banner under the lab's header, or null when there is nothing to say. `today` is `YYYY-MM-DD`. */
 export function labBanner(lab: BannerInput, today: string): LabBanner | null {
@@ -30,6 +33,15 @@ export function labBanner(lab: BannerInput, today: string): LabBanner | null {
   }
   const daysLeft = daysBetween(today, lab.validTo);
   if (daysLeft < 0) {
+    // An approved extension (NABL §2) keeps the lab bookable past the certificate expiry.
+    const ext = lab.extensionValidTo ?? null;
+    if (ext !== null && daysBetween(today, ext) >= 0) {
+      return {
+        tone: 'info',
+        title: 'Operating under an accreditation extension.',
+        text: `The lab’s NABL certificate expired on ${formatDate(lab.validTo)}, but it has an approved extension valid until ${formatDate(ext)}. It stays bookable during this period.`,
+      };
+    }
     return {
       tone: 'bad',
       title: 'Bookings paused.',

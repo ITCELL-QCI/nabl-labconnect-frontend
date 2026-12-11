@@ -12,6 +12,7 @@ export const SEARCH_PAGE_SIZE = 20;
 export const TAT_CHOICES = [2, 3, 5] as const;
 
 export const SORT_CHOICES: readonly (readonly [LabSearchSort, string])[] = [
+  ['name', 'Alphabetical'],
   ['best', 'Best match'],
   ['price', 'Lowest price'],
   ['tat', 'Fastest'],
@@ -31,7 +32,7 @@ export interface SearchState {
   page: number;
 }
 
-export const EMPTY_SEARCH: SearchState = { q: '', city: '', discipline: '', tat: '', sort: 'best', page: 1 };
+export const EMPTY_SEARCH: SearchState = { q: '', city: '', discipline: '', tat: '', sort: 'name', page: 1 };
 
 interface ParamsLike {
   get(name: string): string | null;
@@ -52,7 +53,7 @@ export function parseSearchState(params: ParamsLike): SearchState {
     city: (params.get('city') ?? '').trim(),
     discipline: (params.get('discipline') ?? '').trim(),
     tat: tat !== null && tat <= 365 ? String(tat) : '',
-    sort: (LAB_SEARCH_SORTS as readonly string[]).includes(sort ?? '') ? (sort as LabSearchSort) : 'best',
+    sort: (LAB_SEARCH_SORTS as readonly string[]).includes(sort ?? '') ? (sort as LabSearchSort) : 'name',
     page: positiveInt(params.get('page')) ?? 1,
   };
 }
@@ -65,7 +66,7 @@ export function searchHref(state: Partial<SearchState>): string {
   if (full.city) params.set('city', full.city);
   if (full.discipline) params.set('discipline', full.discipline);
   if (full.tat) params.set('tat', full.tat);
-  if (full.sort !== 'best') params.set('sort', full.sort);
+  if (full.sort !== 'name') params.set('sort', full.sort);
   if (full.page > 1) params.set('page', String(full.page));
   const query = params.toString();
   return query ? `${SEARCH_PATH}?${query}` : SEARCH_PATH;
