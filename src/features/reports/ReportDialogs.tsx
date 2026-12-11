@@ -41,6 +41,7 @@ import {
   type AmendReportFormValues,
   type UploadReportFormValues,
 } from './forms';
+import { OpenButtons } from '@/features/files/OpenButtons';
 import { useAmendReport, useCreateShareLink, useOpenReport, useRevokeShareLink, useUploadReport } from './hooks';
 
 export const REPORT_STATUS_CHIP: Record<ReportStatus, { label: string; tone: ChipTone }> = {
@@ -64,7 +65,7 @@ function SampleReportList({
   chosen: ReadonlySet<string>;
   onToggle?: (sampleId: string) => void;
 }) {
-  const { open, openingId } = useOpenReport();
+  const { open, isOpening } = useOpenReport();
   const coverage = reportCoverage(booking.samples, booking.reports);
   const releasable = new Set(coverage.releasable.map((sample) => sample.id));
   return (
@@ -102,9 +103,11 @@ function SampleReportList({
                   {report.status === 'released' ? <Icon name="check" size={14} /> : null}{' '}
                   {report.status === 'released' ? 'Released' : 'Draft'} · {report.ulr}
                 </Chip>
-                <Button size="sm" variant="link" disabled={openingId === report.id} onClick={() => open(report.id)}>
-                  {openingId === report.id ? 'Opening…' : 'View'}
-                </Button>
+                <OpenButtons
+                  name={`report ${report.ulr}`}
+                  onOpen={(mode) => void open(report.id, mode)}
+                  busy={(mode) => isOpening(report.id, mode)}
+                />
               </>
             ) : sample.status === 'in_testing' ? (
               <Chip tone="warn">No report yet</Chip>

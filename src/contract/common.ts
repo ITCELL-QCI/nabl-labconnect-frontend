@@ -341,7 +341,13 @@ export type BookingRef = z.infer<typeof bookingRefSchema>;
 
 /** A short-lived download link issued by the storage adapter. */
 export const signedLinkSchema = z.object({
+  /** Saves the file (the browser downloads it under `fileName`). */
   url: z.url(),
+  /**
+   * Shows the file in the browser tab, for a preview before downloading. Only for PDFs and images
+   * (every upload is one); null for any other type.
+   */
+  viewUrl: z.url().nullable(),
   expiresAt: timestampSchema,
   fileName: z.string(),
 });

@@ -74,12 +74,12 @@ export function SharedReportView() {
             ]}
           />
           <div className="mt-4 flex flex-wrap gap-2">
-            <a
-              href={report.download.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={buttonClasses('primary')}
-            >
+            {report.download.viewUrl ? (
+              <a href={report.download.viewUrl} target="_blank" rel="noopener noreferrer" className={buttonClasses('primary')}>
+                <Icon name="doc" size={16} /> View PDF
+              </a>
+            ) : null}
+            <a href={report.download.url} className={buttonClasses(report.download.viewUrl ? 'default' : 'primary')}>
               <Icon name="download" size={16} /> Download PDF
             </a>
             <ButtonLink href={`/verify?ulr=${encodeURIComponent(report.ulr)}`}>

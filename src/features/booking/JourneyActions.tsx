@@ -230,7 +230,7 @@ export function useJourneyActions(booking: BookingDetail, role: Role) {
   const { toast } = useToast();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const pay = useStartPayment();
-  const { open: openReport, openingId } = useOpenReport();
+  const { open: openReport, isOpening } = useOpenReport();
   const released = currentReleased(booking.reports);
 
   const handlers: Record<JourneyAction, () => void> = {
@@ -249,7 +249,7 @@ export function useJourneyActions(booking: BookingDetail, role: Role) {
     check_in: () => setDialog({ kind: 'check_in' }),
     upload_report: () => setDialog({ kind: 'upload' }),
     amend_report: () => setDialog({ kind: 'amend' }),
-    download_report: () => (released.length === 1 ? void openReport(released[0]!.id) : scrollToReports()),
+    download_report: () => (released.length === 1 ? void openReport(released[0]!.id, 'download') : scrollToReports()),
     create_share_link: () => (released.length === 1 ? setDialog({ kind: 'share', reportId: released[0]!.id }) : scrollToReports()),
     raise_dispute: () => setDialog({ kind: 'raise_dispute' }),
     rate: () => undefined,
@@ -262,7 +262,7 @@ export function useJourneyActions(booking: BookingDetail, role: Role) {
   /** Actions in progress, so their buttons can say so. */
   const busy: Partial<Record<JourneyAction, string>> = {
     ...(pay.isPending || pay.isSuccess ? { pay: 'Opening checkout…' } : {}),
-    ...(openingId && released.length === 1 ? { download_report: 'Opening…' } : {}),
+    ...(released.length === 1 && isOpening(released[0]!.id) ? { download_report: 'Downloading…' } : {}),
   };
 
   const close = () => setDialog(null);

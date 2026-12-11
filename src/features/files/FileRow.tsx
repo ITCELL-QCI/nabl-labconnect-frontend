@@ -2,13 +2,14 @@
 
 import type { ReactNode } from 'react';
 import type { FileRef } from '@/contract';
-import { Button, Icon } from '@/components/ui';
+import { Icon } from '@/components/ui';
 import { formatFileSize } from '@/lib/format';
 import { useOpenFile } from './hooks';
+import { OpenButtons } from './OpenButtons';
 
-/** One stored file: name, size and an Open button that fetches a signed link. Extra buttons go in `actions`. */
+/** One stored file: name, size, and View and Download buttons that fetch a signed link. Extra buttons go in `actions`. */
 export function FileRow({ file, label, actions }: { file: FileRef; label?: ReactNode; actions?: ReactNode }) {
-  const { open, openingId } = useOpenFile();
+  const { open, isOpening } = useOpenFile();
   return (
     <div className="flex flex-wrap items-center gap-3 rounded-[10px] border border-line bg-surface px-[14px] py-[10px]">
       <span className="text-accent">
@@ -21,9 +22,7 @@ export function FileRow({ file, label, actions }: { file: FileRef; label?: React
           {formatFileSize(file.sizeBytes)}
         </span>
       </span>
-      <Button size="sm" disabled={openingId === file.id} onClick={() => open(file.id)} aria-label={`Open ${file.name}`}>
-        {openingId === file.id ? 'Opening…' : 'Open'}
-      </Button>
+      <OpenButtons name={file.name} onOpen={(mode) => void open(file.id, mode)} busy={(mode) => isOpening(file.id, mode)} />
       {actions}
     </div>
   );

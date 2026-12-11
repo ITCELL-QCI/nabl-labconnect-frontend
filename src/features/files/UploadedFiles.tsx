@@ -7,6 +7,7 @@ import { callApi } from '@/lib/api';
 import { errorMessage } from '@/lib/forms';
 import { FileRow } from './FileRow';
 import { uploadFile, useOpenFile } from './hooks';
+import { OpenButtons } from './OpenButtons';
 
 /** The parts of an upload that later requests and drafts need. */
 export const toFileRef = ({ id, kind, name, sizeBytes, contentType }: UploadedFile | FileRef): FileRef => ({
@@ -37,14 +38,14 @@ interface UploadedFileInputProps {
 }
 
 /**
- * One file, uploaded as soon as it is picked, so a draft can keep it by id. Shown with Open,
+ * One file, uploaded as soon as it is picked, so a draft can keep it by id. Shown with View, Download,
  * Replace and Remove. Replace uploads the new file first and only then deletes the old one;
  * Remove deletes it.
  */
 export function UploadedFileInput({ kind, value, onChange, kinds, disabled, onUploading }: UploadedFileInputProps) {
   const [pending, setPending] = useState<File | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const { open, openingId } = useOpenFile();
+  const { open, isOpening } = useOpenFile();
 
   const pick = async (file: File | null) => {
     setProblem(null);
@@ -78,9 +79,7 @@ export function UploadedFileInput({ kind, value, onChange, kinds, disabled, onUp
         status={pending ? 'Uploading…' : undefined}
         actions={
           value && !pending ? (
-            <Button size="sm" disabled={openingId === value.id} onClick={() => open(value.id)} aria-label={`Open ${value.name}`}>
-              {openingId === value.id ? 'Opening…' : 'Open'}
-            </Button>
+            <OpenButtons name={value.name} onOpen={(mode) => void open(value.id, mode)} busy={(mode) => isOpening(value.id, mode)} />
           ) : null
         }
       />

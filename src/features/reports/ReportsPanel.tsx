@@ -6,6 +6,7 @@ import { formatDate, formatDateTime } from '@/lib/format';
 import { useNow } from '@/lib/use-now';
 import { groupReports, reportCoverage, reportSampleLabel } from './coverage';
 import { REPORT_STATUS_CHIP, reportFileLine } from './ReportDialogs';
+import { OpenButtons } from '@/features/files/OpenButtons';
 import { useOpenReport } from './hooks';
 
 export const REPORTS_PANEL_ID = 'reports';
@@ -25,7 +26,7 @@ function ReportRow({
   canDownload: boolean;
   onShare?: (report: Report) => void;
 }) {
-  const { open, openingId } = useOpenReport();
+  const { open, isOpening } = useOpenReport();
   const now = useNow();
   const status = REPORT_STATUS_CHIP[report.status];
   const superseded = report.status === 'superseded';
@@ -39,9 +40,11 @@ function ReportRow({
         <span className="text-[13px] text-muted">{reportSampleLabel(report, samples)}</span>
         <span className="flex-1" />
         {canDownload ? (
-          <Button size="sm" disabled={openingId === report.id} onClick={() => open(report.id)}>
-            <Icon name="download" size={16} /> {openingId === report.id ? 'Opening…' : 'Download'}
-          </Button>
+          <OpenButtons
+            name={`report ${report.ulr}`}
+            onOpen={(mode) => void open(report.id, mode)}
+            busy={(mode) => isOpening(report.id, mode)}
+          />
         ) : null}
         {onShare && report.status === 'released' ? (
           <Button size="sm" onClick={() => onShare(report)}>

@@ -3,12 +3,13 @@
 import Link from 'next/link';
 import { useState } from 'react';
 import type { BookingListItem, ReportBrief } from '@/contract';
-import { Button, Chip, EmptyState, ErrorState, Icon, Loading, PageHeader, Pager, Panel, Table, Td, Th } from '@/components/ui';
+import { Chip, EmptyState, ErrorState, Loading, PageHeader, Pager, Panel, Table, Td, Th } from '@/components/ui';
 import { BOOKINGS_PAGE_SIZE, useBookings } from '@/features/booking/hooks';
 import { samplesText } from '@/features/booking/labels';
 import { errorMessage } from '@/lib/forms';
 import { formatDate } from '@/lib/format';
 import { coverageLabel } from './coverage';
+import { OpenButtons } from '@/features/files/OpenButtons';
 import { useOpenReport } from './hooks';
 
 /** The sample a report covers, by name; every sample's name for an older whole-booking report. */
@@ -24,7 +25,7 @@ function sampleOf(item: Pick<BookingListItem, 'samples'>, report: Pick<ReportBri
 export function BuyerReports() {
   const [page, setPage] = useState(1);
   const list = useBookings({ hasReport: true, page, pageSize: BOOKINGS_PAGE_SIZE });
-  const { open, openingId } = useOpenReport();
+  const { open, isOpening } = useOpenReport();
   const rows = list.data?.items.flatMap((item) => item.reports.map((report) => ({ item, report }))) ?? [];
 
   return (
@@ -75,9 +76,13 @@ export function BuyerReports() {
                     <Td>{item.lab.name}</Td>
                     <Td className="whitespace-nowrap">{formatDate(report.releasedAt)}</Td>
                     <Td num>
-                      <Button size="sm" disabled={openingId === report.id} onClick={() => open(report.id)}>
-                        <Icon name="download" size={16} /> {openingId === report.id ? 'Opening…' : 'Download'}
-                      </Button>
+                      <span className="inline-flex gap-2">
+                        <OpenButtons
+                          name={`report ${report.ulr}`}
+                          onOpen={(mode) => void open(report.id, mode)}
+                          busy={(mode) => isOpening(report.id, mode)}
+                        />
+                      </span>
                     </Td>
                   </tr>
                 ))}
