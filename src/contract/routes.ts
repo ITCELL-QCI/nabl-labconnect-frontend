@@ -147,6 +147,7 @@ import {
   searchSuggestQuerySchema,
   searchSuggestResponseSchema,
 } from './search';
+import { nablGroupsResponseSchema, nablProductListSchema, nablProductsQuerySchema } from './nabl';
 
 /** Every path below is served under this prefix. */
 export const API_PREFIX = '/v1';
@@ -508,6 +509,25 @@ export const ROUTES = defineRoutes({
     access: 'public',
     query: searchSuggestQuerySchema,
     response: searchSuggestResponseSchema,
+    status: 200,
+  },
+  nablGroups: {
+    method: 'GET',
+    path: '/nabl/groups',
+    area: 'search',
+    summary: 'NABL 120 disciplines and product groups (testing field)',
+    access: 'public',
+    response: nablGroupsResponseSchema,
+    status: 200,
+  },
+  nablProducts: {
+    method: 'GET',
+    path: '/nabl/products',
+    area: 'search',
+    summary: 'NABL 120 products of a group, or found by name',
+    access: 'public',
+    query: nablProductsQuerySchema,
+    response: nablProductListSchema,
     status: 200,
   },
   labDetail: {

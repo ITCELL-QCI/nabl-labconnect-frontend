@@ -55,6 +55,17 @@ export function labBanner(lab: BannerInput, today: string): LabBanner | null {
   return null;
 }
 
+/** The tests under each product (their NABL 120 product once classified), products in the order they first appear. */
+export function groupByProduct<T extends Pick<PublicTest, 'product'>>(tests: readonly T[]): [product: string, tests: T[]][] {
+  const groups = new Map<string, T[]>();
+  for (const test of tests) {
+    const group = groups.get(test.product);
+    if (group) group.push(test);
+    else groups.set(test.product, [test]);
+  }
+  return [...groups];
+}
+
 /** Test ids from the `tests` address parameter: comma-separated, each once, at most what one booking may hold. */
 export function parseTestIds(param: string | null | undefined): string[] {
   const ids = (param ?? '')

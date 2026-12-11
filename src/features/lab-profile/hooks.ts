@@ -8,6 +8,7 @@ import type {
   SetLabSlotsBody,
   SetRequestFormSettingsBody,
   UpdateLabProfileBody,
+  UpdateLabTestBody,
 } from '@/contract';
 import { uploadFile } from '@/features/files/hooks';
 import { callApi } from '@/lib/api';
@@ -15,7 +16,8 @@ import { callApi } from '@/lib/api';
 const keys = {
   profile: ['lab', 'profile'] as const,
   tests: ['lab', 'tests'] as const,
-  testsPage: (page: number) => ['lab', 'tests', page] as const,
+  testsPage: (page: number, classified?: boolean) => ['lab', 'tests', page, classified ?? 'all'] as const,
+  unclassifiedCount: ['lab', 'tests', 'unclassified-count'] as const,
   slots: ['lab', 'slots'] as const,
   holidays: ['lab', 'holidays'] as const,
   bankAccount: ['lab', 'bank-account'] as const,
@@ -56,11 +58,20 @@ export function useSetRequestFormSettings() {
 
 export const TESTS_PAGE_SIZE = 50;
 
-export function useLabTests(page: number) {
+/** A page of the lab's tests; `classified: false` only those not yet filed under a NABL product. */
+export function useLabTests(page: number, classified?: boolean) {
   return useQuery({
-    queryKey: keys.testsPage(page),
-    queryFn: () => callApi('labTestsList', { query: { page, pageSize: TESTS_PAGE_SIZE } }),
+    queryKey: keys.testsPage(page, classified),
+    queryFn: () => callApi('labTestsList', { query: { page, pageSize: TESTS_PAGE_SIZE, ...(classified === undefined ? {} : { classified }) } }),
     placeholderData: keepPreviousData,
+  });
+}
+
+/** How many of the lab's tests are still to be filed under a NABL product. */
+export function useUnclassifiedTestCount() {
+  return useQuery({
+    queryKey: keys.unclassifiedCount,
+    queryFn: async () => (await callApi('labTestsList', { query: { page: 1, pageSize: 1, classified: false } })).total,
   });
 }
 
@@ -74,12 +85,14 @@ function useRefreshTests() {
     ]);
 }
 
-/** Add a test, or with `id` replace every field of an existing one. */
+export type SaveLabTestInput = { id: string; body: UpdateLabTestBody } | { body: CreateLabTestBody };
+
+/** Add a test, or with `id` change an existing one. */
 export function useSaveLabTest() {
   const refresh = useRefreshTests();
   return useMutation({
-    mutationFn: ({ id, body }: { id?: string; body: CreateLabTestBody }) =>
-      id ? callApi('labTestsUpdate', { params: { id }, body }) : callApi('labTestsCreate', { body }),
+    mutationFn: (input: SaveLabTestInput) =>
+      'id' in input ? callApi('labTestsUpdate', { params: { id: input.id }, body: input.body }) : callApi('labTestsCreate', { body: input.body }),
     onSuccess: refresh,
   });
 }

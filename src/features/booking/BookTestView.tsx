@@ -94,7 +94,10 @@ function EstimatePanel({ lines, sampleCount, children }: {
       <PanelBody>
         {lines.map((line) => (
           <div key={line.id} className="mb-[6px] flex justify-between gap-3 text-[13px]">
-            <span className="min-w-0">{line.parameter}</span>
+            <span className="min-w-0">
+              {line.parameter}
+              {line.isAccredited ? null : <span className="text-warn"> · non-accredited</span>}
+            </span>
             <span className="whitespace-nowrap">{line.pricePaise === null ? 'On request' : formatINR(line.pricePaise)}</span>
           </div>
         ))}

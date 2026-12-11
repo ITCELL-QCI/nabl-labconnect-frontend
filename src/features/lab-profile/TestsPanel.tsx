@@ -1,9 +1,10 @@
 'use client';
 
 import { useState } from 'react';
-import { useForm } from 'react-hook-form';
-import type { LabTest } from '@/contract';
+import { useForm, useWatch } from 'react-hook-form';
+import type { LabTest, NablProduct } from '@/contract';
 import {
+  Banner,
   Button,
   Checkbox,
   Chip,
@@ -18,6 +19,7 @@ import {
   Pager,
   Panel,
   PanelHeader,
+  Select,
   Table,
   Td,
   Textarea,
@@ -26,24 +28,32 @@ import {
 } from '@/components/ui';
 import { applyApiError, errorMessage } from '@/lib/forms';
 import { formatINR, plural } from '@/lib/format';
-import { LAB_TEST_FIELDS, labTestDefaults, labTestResolver } from './forms';
-import { TESTS_PAGE_SIZE, useDeleteLabTest, useLabTests, useSaveLabTest } from './hooks';
+import { LAB_TEST_FIELDS, labTestDefaults, labTestResolver, labTestUpdateResolver } from './forms';
+import { type SaveLabTestInput, TESTS_PAGE_SIZE, useDeleteLabTest, useLabTests, useSaveLabTest, useUnclassifiedTestCount } from './hooks';
+import { NablProductPicker, nablProductPath } from './NablProductPicker';
 
 function TestModal({ test, onClose }: { test?: LabTest; onClose: () => void }) {
   const { toast } = useToast();
   const save = useSaveLabTest();
   const [formError, setFormError] = useState<string | null>(null);
+  const [product, setProduct] = useState<NablProduct | null>(test?.nablProduct ?? null);
   const {
     register,
     handleSubmit,
     setError,
+    setValue,
+    control,
     formState: { errors },
-  } = useForm({ resolver: labTestResolver, defaultValues: labTestDefaults(test) });
+  } = useForm({ resolver: test ? labTestUpdateResolver(test) : labTestResolver, defaultValues: labTestDefaults(test) });
+  const accredited = useWatch({ control, name: 'isAccredited' });
+  // A new test always needs the declaration; an existing one only when its status changes.
+  const needsDeclaration = !test || (accredited !== '' && (accredited === 'true') !== test.isAccredited);
 
+  // The resolver has already turned the inputs into the request body (create or update).
   const submit = handleSubmit((body) => {
     setFormError(null);
     save.mutate(
-      { id: test?.id, body },
+      (test ? { id: test.id, body } : { body }) as SaveLabTestInput,
       {
         onSuccess: () => {
           toast(test ? 'Test saved' : 'Test added');
@@ -72,15 +82,23 @@ function TestModal({ test, onClose }: { test?: LabTest; onClose: () => void }) {
         </>
       }
     >
+      {test && !test.nablProduct ? (
+        <Banner tone="warn" title="Not filed under a NABL product yet.">
+          It was added as “{test.product}”. Pick the matching NABL 120 product below.
+        </Banner>
+      ) : null}
       <FieldGrid>
-        <Field label="Test" hint="The parameter you measure." error={errors.parameter?.message}>
-          <Input placeholder="Tensile strength" {...register('parameter')} />
-        </Field>
-        <Field label="Product or material" hint="What the test is run on." error={errors.product?.message}>
-          <Input placeholder="Steel bars and rods" {...register('product')} />
-        </Field>
-        <Field label="Discipline" error={errors.discipline?.message}>
-          <Input placeholder="Mechanical" {...register('discipline')} />
+        <input type="hidden" {...register('nablProductId')} />
+        <NablProductPicker
+          value={product}
+          error={errors.nablProductId?.message}
+          onChange={(chosen) => {
+            setProduct(chosen);
+            setValue('nablProductId', String(chosen.id), { shouldValidate: true });
+          }}
+        />
+        <Field label="Test name" hint="Your name for the test. Buyers see only this name." error={errors.parameter?.message}>
+          <Input placeholder="Tensile strength, proof stress and elongation" {...register('parameter')} />
         </Field>
         <Field label="Method" error={errors.method?.message}>
           <Input placeholder="IS 1608 (Part 1)" {...register('method')} />
@@ -104,6 +122,30 @@ function TestModal({ test, onClose }: { test?: LabTest; onClose: () => void }) {
         <Field label="Sample conditions" optional className="col-span-full" error={errors.sampleConditions?.message}>
           <Textarea rows={2} placeholder="Straight lengths, free of rust, tagged with heat number" {...register('sampleConditions')} />
         </Field>
+        <Field label="Accreditation" error={errors.isAccredited?.message}>
+          <Select {...register('isAccredited')}>
+            <option value="">Choose…</option>
+            <option value="true">Accredited (in our NABL scope)</option>
+            <option value="false">Not accredited</option>
+          </Select>
+        </Field>
+        {needsDeclaration ? (
+          <div className="col-span-full">
+            <Checkbox {...register('accreditationDeclared')}>
+              <b className="font-medium">I confirm this accreditation status is correct.</b>
+              <br />
+              <span className="text-[13px] text-muted">
+                Your lab is responsible for it. Declaring a test accredited when it is outside your NABL scope may lead
+                to action against the lab.
+              </span>
+            </Checkbox>
+            {errors.accreditationDeclared?.message ? (
+              <p className="mt-1 text-[13px] text-bad" role="alert">
+                {errors.accreditationDeclared.message}
+              </p>
+            ) : null}
+          </div>
+        ) : null}
         <Checkbox className="col-span-full" {...register('isActive')}>
           <b className="font-medium">Show to buyers</b>
           <br />
@@ -159,8 +201,11 @@ type Dialog = { kind: 'add' } | { kind: 'edit'; test: LabTest } | { kind: 'remov
 /** The lab's tests with prices: add, edit and remove. An empty price is shown as "Price on request". */
 export function TestsPanel() {
   const [page, setPage] = useState(1);
+  const [onlyUnclassified, setOnlyUnclassified] = useState(false);
   const [dialog, setDialog] = useState<Dialog>(null);
-  const tests = useLabTests(page);
+  const tests = useLabTests(page, onlyUnclassified ? false : undefined);
+  const unclassified = useUnclassifiedTestCount();
+  const unclassifiedCount = unclassified.data ?? 0;
 
   return (
     <Panel aria-busy={tests.isFetching}>
@@ -171,6 +216,20 @@ export function TestsPanel() {
           Add test
         </Button>
       </PanelHeader>
+      {unclassifiedCount > 0 || onlyUnclassified ? (
+        <Banner tone="warn" title={`${plural(unclassifiedCount, 'test')} not filed under a NABL product.`}>
+          Buyers find tests by their NABL 120 product. Edit each one and pick its product.{' '}
+          <Button
+            size="sm"
+            onClick={() => {
+              setOnlyUnclassified(!onlyUnclassified);
+              setPage(1);
+            }}
+          >
+            {onlyUnclassified ? 'Show all tests' : 'Show only these'}
+          </Button>
+        </Banner>
+      ) : null}
       {tests.isPending ? (
         <Loading />
       ) : tests.isError ? (
@@ -206,8 +265,23 @@ export function TestsPanel() {
                 <tr key={test.id}>
                   <Td className="min-w-[190px]">
                     {test.parameter}
+                    {test.isAccredited ? null : (
+                      <>
+                        {' '}
+                        <Chip tone="warn">Non-accredited</Chip>
+                      </>
+                    )}
                     <div className="text-[13px] text-muted">
-                      {test.product} · {test.discipline}
+                      {test.nablProduct ? (
+                        <>
+                          {test.nablProduct.name}
+                          <span className="block text-[12px]">{nablProductPath(test.nablProduct)}</span>
+                        </>
+                      ) : (
+                        <>
+                          {test.product} <Chip tone="warn">Unclassified</Chip>
+                        </>
+                      )}
                     </div>
                     {test.minQty ? <div className="text-[13px] text-muted">Min. {test.minQty}</div> : null}
                   </Td>

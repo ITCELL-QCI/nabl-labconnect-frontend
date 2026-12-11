@@ -93,8 +93,8 @@ export const searchSuggestResponseSchema = z.object({
 });
 export type SearchSuggestResponse = z.infer<typeof searchSuggestResponseSchema>;
 
-/** A test as shown to buyers: an active scope line of a lab. */
-export const publicTestSchema = labTestSchema.omit({ isActive: true });
+/** A test as shown to buyers: an active scope line of a lab, under its `product`, with only the lab's name for it (`parameter`). */
+export const publicTestSchema = labTestSchema.omit({ isActive: true, nablProduct: true });
 export type PublicTest = z.infer<typeof publicTestSchema>;
 
 /** The lab header shared by a search result and the lab page. */

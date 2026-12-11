@@ -73,7 +73,7 @@ function detail(status: BookingStatus, role: Role, over: Partial<BookingDetail> 
       site: { id: id(5), label: 'Chakan plant, Pune', address: 'Gat No. 312', city: 'Pune', pincode: '410501' },
     },
     lines: [
-      { id: id(6), scopeLineId: id(7), parameter: 'Tensile strength, yield stress', product: 'Steel bars', method: 'IS 1608', unitPricePaise: 85000, tatDays: 3 },
+      { id: id(6), scopeLineId: id(7), parameter: 'Tensile strength, yield stress', product: 'Steel bars', method: 'IS 1608', unitPricePaise: 85000, tatDays: 3, isAccredited: true },
     ],
     samples: [
       { id: id(8), seq: 1, sampleRef: 'LS-24801-S1', labSampleId: null },
@@ -327,7 +327,7 @@ function row(status: BookingStatus, over: Partial<BookingListItem> = {}): Bookin
     dispatchMode: 'courier',
     requestedDate: booking.requestedDate,
     slotLabel: 'morning',
-    lines: [{ parameter: 'Tensile strength', method: 'IS 1608', unitPricePaise: 85000 }],
+    lines: [{ parameter: 'Tensile strength', method: 'IS 1608', unitPricePaise: 85000, isAccredited: true }],
     lab: { id: booking.lab.id, name: booking.lab.name },
     buyer: { orgId: booking.buyer.orgId, orgName: booking.buyer.orgName },
     flags: [],

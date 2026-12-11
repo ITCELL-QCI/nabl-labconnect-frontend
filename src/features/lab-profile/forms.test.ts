@@ -9,13 +9,14 @@ import {
   labTestResolver,
   slotsDefaults,
   slotsResolver,
+  labTestUpdateResolver,
   toLabTestBody,
+  toLabTestUpdateBody,
   type LabTestFormValues,
 } from './forms';
 
 const typed: LabTestFormValues = {
-  discipline: 'Mechanical',
-  product: 'Steel bars and rods',
+  nablProductId: '1403',
   parameter: ' Tensile strength ',
   method: 'IS 1608 (Part 1)',
   range: '',
@@ -24,6 +25,18 @@ const typed: LabTestFormValues = {
   minQty: '3 pieces × 600 mm',
   sampleConditions: '',
   isActive: true,
+  isAccredited: 'true',
+  accreditationDeclared: true,
+};
+
+const nablProduct = {
+  id: 1403,
+  name: 'Reinforcement - Steel',
+  note: null,
+  groupCode: '1.8.2',
+  groupName: 'Building, Infrastructure & Construction Materials',
+  disciplineCode: '1.8',
+  disciplineName: 'Mechanical',
 };
 
 describe('lab test form', () => {
@@ -31,8 +44,7 @@ describe('lab test form', () => {
     const { values, errors } = await resolve(labTestResolver, typed);
     expect(errors).toEqual({});
     expect(values).toEqual({
-      discipline: 'Mechanical',
-      product: 'Steel bars and rods',
+      nablProductId: 1403,
       parameter: 'Tensile strength',
       method: 'IS 1608 (Part 1)',
       range: null,
@@ -41,7 +53,15 @@ describe('lab test form', () => {
       minQty: '3 pieces × 600 mm',
       sampleConditions: null,
       isActive: true,
+      isAccredited: true,
+      accreditationDeclared: true,
     });
+  });
+
+  it('needs a NABL product, an accreditation status and the declaration for a new test', async () => {
+    const { errors } = await resolve(labTestResolver, { ...typed, nablProductId: '', isAccredited: '' as const, accreditationDeclared: false });
+    expect(Object.keys(errors).sort()).toEqual(['accreditationDeclared', 'isAccredited', 'nablProductId']);
+    expect(message(errors, 'accreditationDeclared')).toBe('Confirm that the accreditation status is correct');
   });
 
   it('treats an empty price as "price on request"', async () => {
@@ -65,10 +85,10 @@ describe('lab test form', () => {
 
   it('puts a message on every empty required field', async () => {
     const { errors } = await resolve(labTestResolver, labTestDefaults());
-    for (const path of ['discipline', 'product', 'parameter', 'method', 'tatDays']) {
+    for (const path of ['nablProductId', 'parameter', 'method', 'tatDays', 'isAccredited']) {
       expect(message(errors, path), path).toBe('Required');
     }
-    expect(Object.keys(errors).sort()).toEqual(['discipline', 'method', 'parameter', 'product', 'tatDays']);
+    expect(Object.keys(errors).sort()).toEqual(['accreditationDeclared', 'isAccredited', 'method', 'nablProductId', 'parameter', 'tatDays']);
   });
 
   it('checks the turnaround against the contract limits', async () => {
@@ -78,11 +98,11 @@ describe('lab test form', () => {
     expect(message((await resolve(labTestResolver, { ...typed, tatDays: 'soon' })).errors, 'tatDays')).toBe('Enter a number');
   });
 
-  it('fills the edit dialog from a saved test and round-trips it', () => {
+  it('fills the edit dialog from a saved test and round-trips it', async () => {
     const saved: LabTest = {
       id: '0b8f5a0e-6f0f-4d5e-9d53-0d6f1f7f3a11',
-      discipline: 'Chemical',
-      product: 'Steel',
+      discipline: 'Mechanical',
+      product: 'Reinforcement - Steel',
       parameter: 'Carbon content',
       method: 'IS 228',
       range: '0.01 to 2%',
@@ -91,14 +111,38 @@ describe('lab test form', () => {
       minQty: null,
       sampleConditions: 'Clean drillings',
       isActive: false,
+      isAccredited: true,
+      nablProduct,
     };
     const defaults = labTestDefaults(saved);
-    expect(defaults).toMatchObject({ pricePaise: '1200.50', tatDays: '3', minQty: '', isActive: false });
-    const body = toLabTestBody(defaults);
-    expect(body).toEqual({ ...saved, id: undefined });
-    // The same full body is valid for both adding and editing.
-    expect(createLabTestBodySchema.safeParse(body).success).toBe(true);
+    expect(defaults).toMatchObject({ nablProductId: '1403', pricePaise: '1200.50', tatDays: '3', minQty: '', isActive: false, isAccredited: 'true', accreditationDeclared: false });
+
+    // Unchanged accreditation: not sent, so no declaration is needed.
+    const body = toLabTestUpdateBody(saved, defaults);
+    expect(body).toEqual({
+      nablProductId: 1403,
+      parameter: 'Carbon content',
+      method: 'IS 228',
+      range: '0.01 to 2%',
+      pricePaise: 120050,
+      tatDays: 3,
+      minQty: null,
+      sampleConditions: 'Clean drillings',
+      isActive: false,
+    });
     expect(updateLabTestBodySchema.safeParse(body).success).toBe(true);
+    expect((await resolve(labTestUpdateResolver(saved), defaults)).errors).toEqual({});
+
+    // A changed status is sent with the declaration, which must be ticked.
+    expect(message((await resolve(labTestUpdateResolver(saved), { ...defaults, isAccredited: 'false' as const })).errors, 'accreditationDeclared')).toBeDefined();
+    const declared = toLabTestUpdateBody(saved, { ...defaults, isAccredited: 'false', accreditationDeclared: true });
+    expect(declared).toMatchObject({ isAccredited: false, accreditationDeclared: true });
+
+    // An unclassified test can be saved without picking a product yet.
+    const older = { ...saved, nablProduct: null, product: 'Steel bars' };
+    expect(toLabTestUpdateBody(older, labTestDefaults(older))).not.toHaveProperty('nablProductId');
+
+    expect(createLabTestBodySchema.safeParse(toLabTestBody({ ...defaults, accreditationDeclared: true })).success).toBe(true);
     expect(labTestDefaults({ ...saved, pricePaise: null }).pricePaise).toBe('');
   });
 });

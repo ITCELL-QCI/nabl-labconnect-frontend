@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PublicTest } from '@/contract';
-import { bookHref, labBanner, labHref, parseTestIds, selectedTests, summariseSelection } from './lab';
+import { bookHref, groupByProduct, labBanner, labHref, parseTestIds, selectedTests, summariseSelection } from './lab';
 
 const TODAY = '2026-12-01';
 const lab = { accreditationStatus: 'active', acceptingBookings: true, bookable: true, validTo: '2027-08-14' } as const;
@@ -17,6 +17,7 @@ function test(id: string, pricePaise: number | null): PublicTest {
     tatDays: 3,
     minQty: null,
     sampleConditions: null,
+    isAccredited: true,
   };
 }
 
@@ -75,5 +76,20 @@ describe('test selection', () => {
     expect(bookHref('lab-1', ['a', 'c'])).toBe('/labs/lab-1/book?tests=a,c');
     expect(labHref('lab-1', ['a'])).toBe('/labs/lab-1?tests=a');
     expect(labHref('lab-1')).toBe('/labs/lab-1');
+  });
+});
+
+describe('tests by product', () => {
+  it('keeps the order in which products and tests first appear', () => {
+    const tests = [
+      { id: 'a', product: 'Cement' },
+      { id: 'b', product: 'Reinforcement - Steel' },
+      { id: 'c', product: 'Cement' },
+    ];
+    expect(groupByProduct(tests)).toEqual([
+      ['Cement', [tests[0], tests[2]]],
+      ['Reinforcement - Steel', [tests[1]]],
+    ]);
+    expect(groupByProduct([])).toEqual([]);
   });
 });

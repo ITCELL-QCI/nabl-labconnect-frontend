@@ -159,6 +159,7 @@ describe('booking form', () => {
       tatDays: 3,
       minQty: null,
       sampleConditions: null,
+      isAccredited: true,
     });
     const lab = {
       materialForms: [

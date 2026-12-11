@@ -2,6 +2,7 @@ import type { FieldErrors, Resolver, ResolverResult } from 'react-hook-form';
 import {
   SLOT_LABELS,
   createLabTestBodySchema,
+  updateLabTestBodySchema,
   setLabBankAccountBodySchema,
   setLabHolidaysBodySchema,
   setLabSlotsBodySchema,
@@ -57,8 +58,9 @@ export const labDetailsResolver = contractResolver(updateLabProfileBodySchema, t
 
 /** What the inputs of the add/edit test dialog hold. Names match the request body. */
 export interface LabTestFormValues {
-  discipline: string;
-  product: string;
+  /** The chosen NABL 120 product's id as text; empty until one is picked. */
+  nablProductId: string;
+  /** The lab's own name for the test. */
   parameter: string;
   method: string;
   range: string;
@@ -68,11 +70,13 @@ export interface LabTestFormValues {
   minQty: string;
   sampleConditions: string;
   isActive: boolean;
+  /** `'true'` or `'false'`; empty until the lab chooses. */
+  isAccredited: '' | 'true' | 'false';
+  accreditationDeclared: boolean;
 }
 
 export const LAB_TEST_FIELDS = [
-  'discipline',
-  'product',
+  'nablProductId',
   'parameter',
   'method',
   'range',
@@ -81,12 +85,13 @@ export const LAB_TEST_FIELDS = [
   'minQty',
   'sampleConditions',
   'isActive',
+  'isAccredited',
+  'accreditationDeclared',
 ] as const;
 
 export function labTestDefaults(test?: LabTest): LabTestFormValues {
   return {
-    discipline: test?.discipline ?? '',
-    product: test?.product ?? '',
+    nablProductId: test?.nablProduct ? String(test.nablProduct.id) : '',
     parameter: test?.parameter ?? '',
     method: test?.method ?? '',
     range: test?.range ?? '',
@@ -95,17 +100,18 @@ export function labTestDefaults(test?: LabTest): LabTestFormValues {
     minQty: test?.minQty ?? '',
     sampleConditions: test?.sampleConditions ?? '',
     isActive: test?.isActive ?? true,
+    isAccredited: test ? (test.isAccredited ? 'true' : 'false') : '',
+    // A new test, or a change of status, needs the lab to tick the declaration again.
+    accreditationDeclared: false,
   };
 }
 
-/**
- * The body of `POST /lab/tests` (and, with every field present, of `PATCH /lab/tests/:id`).
- * An empty price becomes `null`: the test is offered as "price on request".
- */
+const accredited = (value: LabTestFormValues['isAccredited']) => (value === '' ? undefined : value === 'true');
+
+/** The body of `POST /lab/tests`. An empty price becomes `null`: the test is offered as "price on request". */
 export function toLabTestBody(values: LabTestFormValues) {
   return {
-    discipline: values.discipline,
-    product: values.product,
+    nablProductId: numberOrUndefined(values.nablProductId),
     parameter: values.parameter,
     method: values.method,
     range: textOrNull(values.range),
@@ -114,10 +120,29 @@ export function toLabTestBody(values: LabTestFormValues) {
     minQty: textOrNull(values.minQty),
     sampleConditions: textOrNull(values.sampleConditions),
     isActive: values.isActive,
+    isAccredited: accredited(values.isAccredited),
+    accreditationDeclared: values.accreditationDeclared || undefined,
+  };
+}
+
+/**
+ * The body of `PATCH /lab/tests/:id` for `test`: every field, except that the product is left out
+ * while none is picked (an older, unclassified test), and the accreditation status (with the
+ * declaration) only when it changes.
+ */
+export function toLabTestUpdateBody(test: LabTest, values: LabTestFormValues) {
+  const { nablProductId, isAccredited, accreditationDeclared, ...rest } = toLabTestBody(values);
+  return {
+    ...rest,
+    ...(nablProductId === undefined ? {} : { nablProductId }),
+    ...(isAccredited === undefined || isAccredited === test.isAccredited ? {} : { isAccredited, accreditationDeclared }),
   };
 }
 
 export const labTestResolver = contractResolver(createLabTestBodySchema, toLabTestBody);
+
+export const labTestUpdateResolver = (test: LabTest) =>
+  contractResolver(updateLabTestBodySchema, (values: LabTestFormValues) => toLabTestUpdateBody(test, values));
 
 /* ---------- bank account ---------- */
 

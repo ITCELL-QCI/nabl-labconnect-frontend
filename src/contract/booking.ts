@@ -319,6 +319,7 @@ export const bookingListItemSchema = z.object({
       parameter: z.string(),
       method: z.string(),
       unitPricePaise: paiseSchema.nullable(),
+      isAccredited: z.boolean(),
     }),
   ),
   lab: z.object({ id: idSchema, name: z.string() }),
@@ -375,6 +376,8 @@ export const bookingLineSchema = z.object({
   /** Price per sample copied at request time. `null` was "price on request" and counts as 0. */
   unitPricePaise: paiseSchema.nullable(),
   tatDays: z.int().min(1),
+  /** Whether the lab declared the test accredited when it was booked. */
+  isAccredited: z.boolean(),
 });
 export type BookingLine = z.infer<typeof bookingLineSchema>;
 

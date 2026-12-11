@@ -67,6 +67,12 @@ function RequestCard({ item, now, busy, start }: {
           <div key={index} className="flex justify-between gap-3 border-t border-dashed border-line pt-[6px]">
             <span className="min-w-0">
               {line.parameter} <span className="text-[13px] text-muted">· {line.method}</span>
+              {line.isAccredited ? null : (
+                <>
+                  {' '}
+                  <Chip tone="warn">Non-accredited</Chip>
+                </>
+              )}
             </span>
             <span className="text-[13px] whitespace-nowrap">
               {line.unitPricePaise === null ? 'Price on request' : `${formatINR(line.unitPricePaise)} × ${item.sampleCount}`}

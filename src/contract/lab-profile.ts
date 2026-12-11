@@ -6,6 +6,7 @@
  * slots, holidays and bank account. Every endpoint is scoped to the caller's lab site.
  */
 import { z } from 'zod';
+import { nablProductSchema } from './nabl';
 import {
   accreditationStatusSchema,
   dateSchema,
@@ -143,11 +144,17 @@ export type SetRequestFormSettingsBody = z.infer<typeof setRequestFormSettingsBo
 
 /* ---------- tests (scope lines) ---------- */
 
-/** One test the lab offers. Plain text; there is no taxonomy. */
+/**
+ * One test the lab offers. `parameter` is the lab's own name for the test, the only name buyers
+ * see. A classified test belongs to a NABL 120 product, and its `product` and `discipline` are that
+ * product's name and discipline; a test added before classification (`nablProduct: null`) keeps
+ * the text it was added with until the lab picks a product.
+ */
 export const labTestSchema = z.object({
   id: idSchema,
   discipline: z.string(),
   product: z.string(),
+  /** The lab's name for the test. */
   parameter: z.string(),
   method: z.string(),
   range: z.string().nullable(),
@@ -158,22 +165,29 @@ export const labTestSchema = z.object({
   minQty: z.string().nullable(),
   sampleConditions: z.string().nullable(),
   isActive: z.boolean(),
+  /** As declared by the lab, which is responsible for it. */
+  isAccredited: z.boolean(),
+  nablProduct: nablProductSchema.nullable(),
 });
 export type LabTest = z.infer<typeof labTestSchema>;
 
-/** `GET /lab/tests` query. */
+/** `GET /lab/tests` query. `classified: false` lists the tests still to be filed under a NABL product. */
 export const listLabTestsQuerySchema = pageQuerySchema.extend({
   isActive: queryBooleanSchema.optional(),
+  classified: queryBooleanSchema.optional(),
 });
 export type ListLabTestsQuery = z.infer<typeof listLabTestsQuerySchema>;
 
 export const labTestListSchema = paginated(labTestSchema);
 export type LabTestList = z.infer<typeof labTestListSchema>;
 
-/** `POST /lab/tests`. */
+/** Ticked by the lab whenever it sets `isAccredited`: it answers for the declaration. */
+const accreditationDeclaredSchema = z.literal(true, { error: 'Confirm that the accreditation status is correct' });
+
+/** `POST /lab/tests`. `discipline` and `product` come from the NABL product. */
 export const createLabTestBodySchema = z.object({
-  discipline: shortTextSchema,
-  product: shortTextSchema,
+  nablProductId: z.int().positive(),
+  /** The lab's name for the test. */
   parameter: shortTextSchema,
   method: shortTextSchema,
   range: shortTextSchema.nullable().default(null),
@@ -182,14 +196,18 @@ export const createLabTestBodySchema = z.object({
   minQty: shortTextSchema.nullable().default(null),
   sampleConditions: z.string().trim().min(1).max(500).nullable().default(null),
   isActive: z.boolean().default(true),
+  isAccredited: z.boolean(),
+  accreditationDeclared: accreditationDeclaredSchema,
 });
 export type CreateLabTestBody = z.infer<typeof createLabTestBodySchema>;
 
-/** `PATCH /lab/tests/:id`. Existing bookings keep the price they copied. */
+/**
+ * `PATCH /lab/tests/:id`. Existing bookings keep the price they copied. Sending `nablProductId`
+ * files the test under that product; sending `isAccredited` needs `accreditationDeclared`.
+ */
 export const updateLabTestBodySchema = z
   .object({
-    discipline: shortTextSchema,
-    product: shortTextSchema,
+    nablProductId: z.int().positive(),
     parameter: shortTextSchema,
     method: shortTextSchema,
     range: shortTextSchema.nullable(),
@@ -198,9 +216,15 @@ export const updateLabTestBodySchema = z
     minQty: shortTextSchema.nullable(),
     sampleConditions: z.string().trim().min(1).max(500).nullable(),
     isActive: z.boolean(),
+    isAccredited: z.boolean(),
+    accreditationDeclared: accreditationDeclaredSchema,
   })
   .partial()
-  .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'Send at least one field' });
+  .refine((v) => Object.entries(v).some(([key, x]) => key !== 'accreditationDeclared' && x !== undefined), { message: 'Send at least one field' })
+  .refine((v) => v.isAccredited === undefined || v.accreditationDeclared === true, {
+    path: ['accreditationDeclared'],
+    message: 'Confirm that the accreditation status is correct',
+  });
 export type UpdateLabTestBody = z.infer<typeof updateLabTestBodySchema>;
 
 /* ---------- slots ---------- */
