@@ -37,6 +37,16 @@ describe('lab page banner', () => {
     expect(labBanner({ ...lab, validTo: '2026-11-30', bookable: false }, TODAY)?.text).toContain('expired on 30 Nov 2026');
   });
 
+  it('shows an accreditation extension instead of expired while the extension is current (NABL §2)', () => {
+    const expired = { ...lab, validTo: '2026-11-30' };
+    const banner = labBanner({ ...expired, extensionValidTo: '2027-02-28' }, TODAY);
+    expect(banner).toMatchObject({ tone: 'info', title: 'Operating under an accreditation extension.' });
+    expect(banner?.text).toContain('30 Nov 2026');
+    expect(banner?.text).toContain('28 Feb 2027');
+    // An extension that has itself passed falls back to the expired banner.
+    expect(labBanner({ ...expired, bookable: false, extensionValidTo: '2026-11-30' }, TODAY)?.tone).toBe('bad');
+  });
+
   it('says so when the lab paused new requests', () => {
     expect(labBanner({ ...lab, acceptingBookings: false, bookable: false }, TODAY)).toMatchObject({
       tone: 'warn',

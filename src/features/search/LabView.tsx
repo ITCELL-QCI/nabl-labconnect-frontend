@@ -57,12 +57,6 @@ function LabPage({ lab, initialIds }: { lab: LabDetail; initialIds: readonly str
       <PageHeader className="mt-3" title={lab.name} sub={lab.address}>
         <Row className="mt-[10px]">
           <CertChip lab={lab} />
-          {lab.ratingAvg !== null && lab.ratingCount > 0 ? (
-            <>
-              <span className="font-semibold text-gold">★ {lab.ratingAvg.toFixed(1)}</span>
-              <span className="text-[13px] text-muted">{plural(lab.ratingCount, 'review')}</span>
-            </>
-          ) : null}
           {lab.distanceKm === null ? null : (
             <span className="text-[13px] text-muted">{lab.distanceKm.toLocaleString('en-IN')} km away</span>
           )}

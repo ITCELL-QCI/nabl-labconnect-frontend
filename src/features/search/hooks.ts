@@ -6,6 +6,7 @@ import { callApi } from '@/lib/api';
 
 export const searchKeys = {
   labs: (query: RouteQueryInput<'searchLabs'>) => ['search', 'labs', query] as const,
+  tests: (query: RouteQueryInput<'searchTests'>) => ['search', 'tests', query] as const,
   suggest: (q: string) => ['search', 'suggest', q] as const,
   lab: (id: string) => ['labs', 'detail', id] as const,
 };
@@ -15,6 +16,15 @@ export function useSearchLabs(query: RouteQueryInput<'searchLabs'>) {
   return useQuery({
     queryKey: searchKeys.labs(query),
     queryFn: () => callApi('searchLabs', { query }),
+    placeholderData: keepPreviousData,
+  });
+}
+
+/** Tests matching a search: one row per test-at-a-lab, for the test-first search page. */
+export function useSearchTests(query: RouteQueryInput<'searchTests'>) {
+  return useQuery({
+    queryKey: searchKeys.tests(query),
+    queryFn: () => callApi('searchTests', { query }),
     placeholderData: keepPreviousData,
   });
 }

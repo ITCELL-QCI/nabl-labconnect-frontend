@@ -27,8 +27,8 @@ import {
 } from '@/components/ui';
 import { suspendResolver } from '@/features/admin/forms';
 import { applyApiError, errorMessage } from '@/lib/forms';
-import { plural } from '@/lib/format';
-import { ADMIN_LABS_PAGE_SIZE, useAdminLabs, useLabAccreditation, useVerifyLabBankAccount } from './hooks';
+import { formatDate, plural } from '@/lib/format';
+import { ADMIN_LABS_PAGE_SIZE, useAdminLabs, useGrantLabExtension, useLabAccreditation, useVerifyLabBankAccount } from './hooks';
 
 const ISSUE_LABEL: Record<BookabilityIssue, string> = {
   no_priced_test: 'No priced test',
@@ -208,6 +208,73 @@ function RestoreLabModal({ lab, onClose }: { lab: AdminLab; onClose: () => void 
   );
 }
 
+/** Grant, update or clear an accreditation extension so a lab stays bookable past its certificate expiry (NABL §2). */
+function GrantExtensionModal({ lab, onClose }: { lab: AdminLab; onClose: () => void }) {
+  const { toast } = useToast();
+  const grant = useGrantLabExtension();
+  const has = lab.extensionValidTo !== null;
+  const [validTo, setValidTo] = useState(lab.extensionValidTo ?? '');
+  const [note, setNote] = useState(lab.extensionNote ?? '');
+  const [formError, setFormError] = useState<string | null>(null);
+
+  const save = (next: { validTo: string | null; note: string | null }, done: string) => {
+    setFormError(null);
+    grant.mutate(
+      { id: lab.id, ...next },
+      {
+        onSuccess: () => {
+          toast(done);
+          onClose();
+        },
+        onError: (error) => setFormError(errorMessage(error)),
+      },
+    );
+  };
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      onSubmit={(event) => {
+        event.preventDefault();
+        save({ validTo: validTo || null, note: note.trim() || null }, `Extension saved for ${lab.name}`);
+      }}
+      title={`Accreditation extension — ${lab.name}`}
+      footer={
+        <>
+          <Button onClick={onClose} disabled={grant.isPending}>
+            Cancel
+          </Button>
+          {has ? (
+            <Button
+              variant="danger"
+              disabled={grant.isPending}
+              onClick={() => save({ validTo: null, note: null }, `Extension cleared for ${lab.name}`)}
+            >
+              Clear extension
+            </Button>
+          ) : null}
+          <Button type="submit" variant="primary" disabled={grant.isPending || !validTo}>
+            {grant.isPending ? 'Saving…' : has ? 'Update extension' : 'Grant extension'}
+          </Button>
+        </>
+      }
+    >
+      <p className="mb-3 text-[14px] text-muted">
+        The lab’s NABL certificate expires on {formatDate(lab.validTo)}. An approved extension keeps the lab listed and
+        bookable until the date you set, which must be after the certificate expiry.
+      </p>
+      <Field label="Extension valid until" hint="Must be after the certificate expiry date.">
+        <Input type="date" value={validTo} min={lab.validTo} onChange={(event) => setValidTo(event.target.value)} />
+      </Field>
+      <Field label="Note" hint="Recorded with the extension, e.g. the NABL extension letter reference.">
+        <Textarea value={note} onChange={(event) => setNote(event.target.value)} placeholder="NABL extension letter ref …" />
+      </Field>
+      <FormError>{formError}</FormError>
+    </Modal>
+  );
+}
+
 /** Every lab with its accreditation, whether buyers can book it, and its payout bank account to verify. */
 export function LabsTable() {
   const [search, setSearch] = useState('');
@@ -215,6 +282,7 @@ export function LabsTable() {
   const [page, setPage] = useState(1);
   const [verifying, setVerifying] = useState<AdminLab | null>(null);
   const [changing, setChanging] = useState<{ lab: AdminLab; action: 'suspend' | 'restore' } | null>(null);
+  const [extending, setExtending] = useState<AdminLab | null>(null);
   const labs = useAdminLabs(q, page);
 
   // Search as the admin types, after a short pause.
@@ -310,7 +378,12 @@ export function LabsTable() {
                     )}
                   </Td>
                   <Td num>
-                    <div className="flex justify-end">
+                    <div className="flex justify-end gap-2">
+                      {lab.accreditationStatus === 'active' ? (
+                        <Button size="sm" aria-label={`Accreditation extension for ${lab.name}`} onClick={() => setExtending(lab)}>
+                          {lab.extensionValidTo ? 'Extension' : 'Extend'}
+                        </Button>
+                      ) : null}
                       {lab.accreditationStatus === 'suspended' ? (
                         <Button size="sm" aria-label={`Restore ${lab.name}`} onClick={() => setChanging({ lab, action: 'restore' })}>
                           Restore
@@ -337,6 +410,7 @@ export function LabsTable() {
       {verifying ? <VerifyBankModal lab={verifying} onClose={() => setVerifying(null)} /> : null}
       {changing?.action === 'suspend' ? <SuspendLabModal lab={changing.lab} onClose={() => setChanging(null)} /> : null}
       {changing?.action === 'restore' ? <RestoreLabModal lab={changing.lab} onClose={() => setChanging(null)} /> : null}
+      {extending ? <GrantExtensionModal lab={extending} onClose={() => setExtending(null)} /> : null}
     </Panel>
   );
 }

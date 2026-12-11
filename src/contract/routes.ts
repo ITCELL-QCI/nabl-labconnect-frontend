@@ -26,6 +26,7 @@ import {
   auditLogSchema,
   clearFlagsBodySchema,
   createAdminLabBodySchema,
+  grantLabExtensionBodySchema,
   listAdminBookingsQuerySchema,
   listAdminLabsQuerySchema,
   listAdminLedgerQuerySchema,
@@ -142,6 +143,8 @@ import {
   searchLabsQuerySchema,
   searchSuggestQuerySchema,
   searchSuggestResponseSchema,
+  searchTestsQuerySchema,
+  testSearchResponseSchema,
 } from './search';
 import { nablGroupsResponseSchema, nablProductListSchema, nablProductsQuerySchema } from './nabl';
 
@@ -486,6 +489,16 @@ export const ROUTES = defineRoutes({
     access: 'public',
     query: searchLabsQuerySchema,
     response: labSearchResponseSchema,
+    status: 200,
+  },
+  searchTests: {
+    method: 'GET',
+    path: '/search/tests',
+    area: 'search',
+    summary: 'Search tests across labs: one row per test-at-a-lab',
+    access: 'public',
+    query: searchTestsQuerySchema,
+    response: testSearchResponseSchema,
     status: 200,
   },
   searchSuggest: {
@@ -1047,6 +1060,17 @@ export const ROUTES = defineRoutes({
     access: ADMIN,
     params: idParamsSchema,
     body: verifyLabBankAccountBodySchema,
+    response: adminLabSchema,
+    status: 200,
+  },
+  adminLabGrantExtension: {
+    method: 'POST',
+    path: '/admin/labs/:id/accreditation-extension',
+    area: 'admin',
+    summary: 'Grant or clear a lab accreditation extension',
+    access: ADMIN,
+    params: idParamsSchema,
+    body: grantLabExtensionBodySchema,
     response: adminLabSchema,
     status: 200,
   },
