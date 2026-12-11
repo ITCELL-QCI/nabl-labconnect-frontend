@@ -6,7 +6,8 @@ import type { BookingDetail, Report, Role } from '@/contract';
 import { Button, Checkbox, Field, FormError, Modal, Textarea, useToast } from '@/components/ui';
 import { AdminCancelDialog, ClearFlagsDialog, ProcessRefundDialog } from '@/features/admin/BookingAdminDialogs';
 import { RecordDispatchDialog, SlipsDialog, UpdateDispatchDialog } from '@/features/dispatch/DispatchDialogs';
-import { CloseDisputeDialog, RaiseDisputeDialog } from '@/features/disputes/DisputeDialogs';
+import { ClarifyDisputeDialog, CloseDisputeDialog, RaiseDisputeDialog, SettleDisputeDialog } from '@/features/disputes/DisputeDialogs';
+import { useConfirmSatisfied } from '@/features/disputes/hooks';
 import { CheckInDialog } from '@/features/intake/CheckInDialog';
 import { newIdempotencyKey, useStartPayment } from '@/features/payment/hooks';
 import { currentReleased } from '@/features/reports/coverage';
@@ -196,6 +197,45 @@ function DeviationDialog({ booking, decline, onClose }: DialogProps & { decline:
   );
 }
 
+/** The buyer accepts the released report and closes the booking early (section 6.3), waiving the dispute window. */
+function ConfirmSatisfiedDialog({ booking, onClose }: DialogProps) {
+  const { toast } = useToast();
+  const confirm = useConfirmSatisfied();
+  const submit = () =>
+    confirm.mutate(
+      { id: booking.id },
+      {
+        onSuccess: () => {
+          toast('Thanks — the booking is closed. You can still download the report and rate the lab.');
+          onClose();
+        },
+        onError: (error) => toast(errorMessage(error), { tone: 'bad' }),
+      },
+    );
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Confirm you’re satisfied?"
+      footer={
+        <>
+          <Button onClick={onClose} disabled={confirm.isPending}>
+            Go back
+          </Button>
+          <Button variant="primary" disabled={confirm.isPending} onClick={submit}>
+            {confirm.isPending ? 'Closing…' : 'Confirm satisfied'}
+          </Button>
+        </>
+      }
+    >
+      <p className="text-[14px]">
+        This closes the booking now and tells the lab you’re happy with the report. You won’t be able to raise a dispute
+        afterwards, but you can still download the report and rate the lab.
+      </p>
+    </Modal>
+  );
+}
+
 type Dialog =
   | {
       kind:
@@ -209,6 +249,9 @@ type Dialog =
         | 'upload'
         | 'amend'
         | 'raise_dispute'
+        | 'confirm_satisfied'
+        | 'clarify_dispute'
+        | 'settle_dispute'
         | 'close_dispute'
         | 'clear_flags'
         | 'admin_cancel'
@@ -252,6 +295,9 @@ export function useJourneyActions(booking: BookingDetail, role: Role) {
     download_report: () => (released.length === 1 ? void openReport(released[0]!.id, 'download') : scrollToReports()),
     create_share_link: () => (released.length === 1 ? setDialog({ kind: 'share', reportId: released[0]!.id }) : scrollToReports()),
     raise_dispute: () => setDialog({ kind: 'raise_dispute' }),
+    confirm_satisfied: () => setDialog({ kind: 'confirm_satisfied' }),
+    clarify_dispute: () => setDialog({ kind: 'clarify_dispute' }),
+    settle_dispute: () => setDialog({ kind: 'settle_dispute' }),
     rate: () => undefined,
     close_dispute: () => setDialog({ kind: 'close_dispute' }),
     clear_flags: () => setDialog({ kind: 'clear_flags' }),
@@ -296,6 +342,15 @@ export function useJourneyActions(booking: BookingDetail, role: Role) {
         break;
       case 'raise_dispute':
         dialogs = <RaiseDisputeDialog booking={booking} onClose={close} />;
+        break;
+      case 'confirm_satisfied':
+        dialogs = <ConfirmSatisfiedDialog booking={booking} onClose={close} />;
+        break;
+      case 'clarify_dispute':
+        dialogs = <ClarifyDisputeDialog booking={booking} onClose={close} />;
+        break;
+      case 'settle_dispute':
+        dialogs = <SettleDisputeDialog booking={booking} onClose={close} />;
         break;
       case 'close_dispute':
         dialogs = booking.dispute ? (

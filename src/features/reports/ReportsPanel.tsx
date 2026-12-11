@@ -35,6 +35,7 @@ function ReportRow({
     <div className={superseded ? 'border-t border-dashed border-line py-3 opacity-75' : 'border-t border-line py-3 first:border-t-0'}>
       <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
         <span className={superseded ? 'font-medium line-through' : 'font-semibold'}>{report.ulr}</span>
+        {report.reportNumber ? <span className="text-[13px] text-muted">Report no. {report.reportNumber}</span> : null}
         <Chip>v{report.version}</Chip>
         <Chip tone={status.tone}>{status.label}</Chip>
         <span className="text-[13px] text-muted">{reportSampleLabel(report, samples)}</span>

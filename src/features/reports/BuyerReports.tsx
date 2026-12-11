@@ -63,6 +63,7 @@ export function BuyerReports() {
                     <Td>
                       <span className="font-medium">{report.ulr}</span>
                       {report.version > 1 ? <Chip className="ml-2">v{report.version}</Chip> : null}
+                      {report.reportNumber ? <div className="text-[13px] text-muted">Report no. {report.reportNumber}</div> : null}
                       <div className="text-[13px] text-muted">{coverageLabel(report)}</div>
                     </Td>
                     <Td>

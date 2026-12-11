@@ -60,10 +60,12 @@ import { recordDispatchBodySchema, sampleSlipsSchema, updateDispatchBodySchema }
 import {
   adminDisputeListSchema,
   adminDisputeSchema,
+  clarifyDisputeBodySchema,
   closeDisputeBodySchema,
   listDisputesQuerySchema,
   raiseDisputeBodySchema,
   rateBookingBodySchema,
+  settleDisputeBodySchema,
 } from './dispute';
 import { ROLES, type Role } from './enums';
 import { fileLinkSchema, uploadFileBodySchema, uploadedFileSchema } from './files';
@@ -934,6 +936,38 @@ export const ROUTES = defineRoutes({
     body: raiseDisputeBodySchema,
     response: bookingDetailSchema,
     status: 201,
+  },
+  bookingConfirmSatisfied: {
+    method: 'POST',
+    path: '/bookings/:id/confirm-satisfied',
+    area: 'dispute',
+    summary: 'Buyer accepts the report and closes the booking early',
+    access: BUYER,
+    params: idParamsSchema,
+    response: bookingDetailSchema,
+    status: 200,
+  },
+  bookingDisputeClarify: {
+    method: 'POST',
+    path: '/bookings/:id/dispute/clarify',
+    area: 'dispute',
+    summary: 'Lab posts a clarification on an open dispute; notifies the buyer',
+    access: LAB,
+    params: idParamsSchema,
+    body: clarifyDisputeBodySchema,
+    response: bookingDetailSchema,
+    status: 201,
+  },
+  bookingDisputeSettle: {
+    method: 'POST',
+    path: '/bookings/:id/dispute/settle',
+    area: 'dispute',
+    summary: 'Lab settles an open dispute itself; the booking is closed',
+    access: LAB,
+    params: idParamsSchema,
+    body: settleDisputeBodySchema,
+    response: bookingDetailSchema,
+    status: 200,
   },
   bookingRate: {
     method: 'POST',

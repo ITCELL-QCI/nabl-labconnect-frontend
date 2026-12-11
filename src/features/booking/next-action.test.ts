@@ -151,6 +151,7 @@ const REPORT: BookingDetail['reports'][number] = {
   id: id(20),
   bookingId: id(1),
   ulr: 'TC778126000000123F',
+  reportNumber: 'LAB/2026/0041',
   version: 1,
   status: 'released',
   sampleId: null,
@@ -247,12 +248,27 @@ describe('next action: buyer', () => {
     expect(actions(detail('DEVIATION_PENDING', 'buyer'), 'buyer')).toEqual(['consent_deviation', 'decline_deviation']);
     expect(actions(detail('IN_TESTING', 'buyer'), 'buyer')).toEqual([]);
     const released = detail('RELEASED', 'buyer', { reports: [REPORT] });
-    expect(actions(released, 'buyer')).toEqual(['download_report', 'create_share_link', 'raise_dispute', 'rate']);
+    expect(actions(released, 'buyer')).toEqual(['download_report', 'create_share_link', 'confirm_satisfied', 'raise_dispute', 'rate']);
     expect(nextAction(released, 'buyer', NOW).lines[0]).toContain('ULR TC778126000000123F');
     expect(nextAction(detail('IN_TESTING', 'buyer'), 'buyer', NOW).lines).toEqual(['Reports expected by 9 Dec 2026.']);
     const base = detail('IN_TESTING', 'buyer');
     const partly = detail('IN_TESTING', 'buyer', { samples: [{ ...base.samples[0]!, status: 'released' }, base.samples[1]!] });
     expect(nextAction(partly, 'buyer', NOW).lines[0]).toBe('1 of 2 reports released. Open them under Reports below.');
+  });
+
+  it('notes when the lab settled the dispute itself (section 7.2)', () => {
+    const dispute = {
+      id: id(40),
+      reason: 'result_looks_wrong',
+      note: 'The result looks off.',
+      status: 'closed',
+      raisedAt: at(-3),
+      adminNote: 'Reissued as version 2.',
+      closedByRole: 'lab',
+      closedAt: at(-1),
+    } as const;
+    const closed = detail('CLOSED', 'buyer', { dispute });
+    expect(nextAction(closed, 'buyer', NOW).lines[0]).toBe('Dispute settled by the lab: “Reissued as version 2.”');
   });
 
   it('lists the samples in deviation', () => {
@@ -321,11 +337,17 @@ describe('next action: lab', () => {
     expect(actions(detail('IN_TESTING', 'lab'), 'lab')).toEqual(['upload_report']);
     expect(actions(detail('RELEASED', 'lab', { reports: [REPORT] }), 'lab')).toEqual(['download_report', 'amend_report']);
   });
+
+  it('lets the lab clarify, amend or settle a dispute', () => {
+    const disputed = detail('DISPUTED', 'lab', { reports: [REPORT] });
+    expect(actions(disputed, 'lab')).toEqual(['download_report', 'clarify_dispute', 'amend_report', 'settle_dispute']);
+    expect(nextAction(disputed, 'lab', NOW)).toMatchObject({ tone: 'action', title: 'Buyer raised a dispute' });
+  });
 });
 
 describe('next action: admin', () => {
   it('resolves disputes and uses controls elsewhere', () => {
-    const dispute = { id: id(40), reason: 'result_looks_wrong', note: 'Our test shows 590 MPa.', status: 'open', raisedAt: at(-2), adminNote: null, closedAt: null } as const;
+    const dispute = { id: id(40), reason: 'result_looks_wrong', note: 'Our test shows 590 MPa.', status: 'open', raisedAt: at(-2), adminNote: null, closedByRole: null, closedAt: null } as const;
     const disputed = nextAction(detail('DISPUTED', 'admin', { dispute }), 'admin', NOW);
     expect(disputed).toMatchObject({ tone: 'action', title: 'Dispute to resolve', lines: ['“Our test shows 590 MPa.” (Result looks wrong)'] });
     expect(disputed.buttons.map((b) => b.action)).toEqual(['close_dispute']);
@@ -422,7 +444,7 @@ describe('booking row: what happens next', () => {
       'Drop-off on 3 Dec 2026',
     );
     expect(nextLine(row('IN_TESTING'), 'buyer', NOW)).toBe('Report expected by 9 Dec 2026');
-    const reports = [{ id: id(20), ulr: 'TC778126000000123F', version: 1, sampleRef: null, releasedAt: at(-24) }];
+    const reports = [{ id: id(20), ulr: 'TC778126000000123F', reportNumber: 'LAB/2026/0041', version: 1, sampleRef: null, releasedAt: at(-24) }];
     expect(nextLine(row('RELEASED', { reports }), 'buyer', NOW)).toBe('ULR TC778126000000123F');
     expect(nextLine(row('WITHDRAWN'), 'buyer', NOW)).toBe('No payment taken');
     expect(nextLine(row('CANCELLED', { refund: { amountPaise: 206618, status: 'pending' } }), 'buyer', NOW)).toBe(

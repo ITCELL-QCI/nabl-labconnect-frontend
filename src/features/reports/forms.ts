@@ -17,6 +17,8 @@ export interface UploadReportFormValues {
   /** The sample being tested that the PDF is for. */
   sampleId: string;
   ulr: string;
+  /** The lab's own report number printed on the PDF (section 6.2). */
+  reportNumber: string;
   file: File | null;
 }
 
@@ -24,6 +26,7 @@ export const UPLOAD_REPORT_DEFAULTS: UploadReportFormValues = {
   confirmedCode: '',
   sampleId: '',
   ulr: '',
+  reportNumber: '',
   file: null,
 };
 
@@ -31,6 +34,7 @@ export const UPLOAD_REPORT_FIELDS = [
   'confirmedCode',
   'sampleId',
   'ulr',
+  'reportNumber',
   'file',
 ] as const satisfies readonly Path<UploadReportFormValues>[];
 
@@ -48,6 +52,7 @@ export function toUploadReportBody(values: UploadReportFormValues) {
     confirmedCode: values.confirmedCode,
     sampleId: values.sampleId,
     ulr: values.ulr,
+    reportNumber: values.reportNumber,
   };
 }
 

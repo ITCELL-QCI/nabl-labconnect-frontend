@@ -62,6 +62,7 @@ export function SharedReportView() {
             className="my-0"
             items={[
               { label: 'ULR', value: report.ulr },
+              ...(report.reportNumber ? [{ label: 'Report number', value: report.reportNumber }] : []),
               { label: 'Issued by', value: `${report.lab.name}, ${report.lab.city} (NABL ${report.lab.nablCertNo})` },
               { label: 'Issued on', value: formatDate(report.releasedAt) },
               { label: 'Version', value: `${report.version} of ${report.currentVersion}` },

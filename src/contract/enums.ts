@@ -199,10 +199,17 @@ export type InvoiceType = (typeof INVOICE_TYPES)[number];
 export const DISPUTE_STATUSES = ['open', 'closed'] as const;
 export type DisputeStatus = (typeof DISPUTE_STATUSES)[number];
 
+/**
+ * Why a buyer disputes a released report (proposal section 6.1). `wrong_sample_tested`
+ * was retired in favour of `wrong_test_performed`; `sample_details_incorrect` and
+ * `missing_test` are new. Existing `wrong_sample_tested` rows are migrated to
+ * `wrong_test_performed`.
+ */
 export const DISPUTE_REASONS = [
   'result_looks_wrong',
-  'wrong_sample_tested',
-  'report_details_incorrect',
+  'sample_details_incorrect',
+  'missing_test',
+  'wrong_test_performed',
   'other',
 ] as const;
 export type DisputeReason = (typeof DISPUTE_REASONS)[number];

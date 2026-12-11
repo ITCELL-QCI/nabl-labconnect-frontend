@@ -46,8 +46,12 @@ export const TRANSITION_ACTIONS = [
   'decline_deviation',
   'release_report',
   'raise_dispute',
+  /** The buyer accepts the released report and closes the booking early (section 6.3). */
+  'confirm_satisfied',
   'close_dispute_window',
   'close_dispute',
+  /** The lab settles an open dispute itself, closing the booking (section 7.2). */
+  'settle_dispute',
 ] as const;
 export type TransitionAction = (typeof TRANSITION_ACTIONS)[number];
 
@@ -62,6 +66,8 @@ export const AUXILIARY_ACTIONS = [
   'upload_report',
   'release_samples',
   'amend_report',
+  /** The lab clarifies an open dispute (section 7.1); recorded on the timeline, no status change. */
+  'clarify_dispute',
   'download_report',
   'create_share_link',
   'rate',
@@ -87,6 +93,8 @@ export const BOOKING_EVENT_TYPES = [
   /** Some samples' reports released while others are still being tested. */
   'release_samples',
   'amend_report',
+  /** A lab's clarification on an open dispute (section 7.1). */
+  'clarify_dispute',
   'rate',
   'clear_flags',
   'process_refund',
@@ -177,8 +185,12 @@ export const BOOKING_TRANSITIONS: readonly BookingTransition[] = [
   { from: 'DEVIATION_PENDING', action: 'cancel', actor: 'admin', to: 'CANCELLED', refund: 'admin_cancel' },
 
   { from: 'RELEASED', action: 'raise_dispute', actor: 'buyer', to: 'DISPUTED', deadline: 'dispute_until' },
+  // The buyer is happy with the report and closes the booking early, before the window ends.
+  { from: 'RELEASED', action: 'confirm_satisfied', actor: 'buyer', to: 'CLOSED' },
   { from: 'RELEASED', action: 'close_dispute_window', actor: 'system', to: 'CLOSED', timer: 'dispute_until' },
   { from: 'DISPUTED', action: 'close_dispute', actor: 'admin', to: 'CLOSED' },
+  // The lab settles the dispute itself, without waiting for the admin.
+  { from: 'DISPUTED', action: 'settle_dispute', actor: 'lab', to: 'CLOSED' },
 ];
 
 /* ---------- lookups ---------- */
@@ -315,6 +327,8 @@ function auxiliaryAllowed(
       return role === 'lab' && status === 'IN_TESTING' && ctx.someSampleCovered;
     case 'amend_report':
       return role === 'lab' && (status === 'RELEASED' || status === 'DISPUTED' || (status === 'IN_TESTING' && ctx.someSampleReleased));
+    case 'clarify_dispute':
+      return role === 'lab' && status === 'DISPUTED';
     case 'download_report':
       return REPORT_VISIBLE.includes(status) || (status === 'IN_TESTING' && ctx.someSampleReleased);
     case 'create_share_link':

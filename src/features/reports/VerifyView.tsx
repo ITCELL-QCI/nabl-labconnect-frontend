@@ -136,6 +136,7 @@ function Result({ ulr }: { ulr: string }) {
             className="my-0"
             items={[
               { label: 'ULR', value: report.ulr },
+              ...(report.reportNumber ? [{ label: 'Report number', value: report.reportNumber }] : []),
               { label: 'Issued by', value: `${report.lab.name}, ${report.lab.city} (NABL ${report.lab.nablCertNo})` },
               { label: 'Issued on', value: formatDate(report.current.releasedAt) },
               { label: 'Version', value: report.current.version },

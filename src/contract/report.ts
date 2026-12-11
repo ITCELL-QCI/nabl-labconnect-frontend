@@ -17,6 +17,7 @@ import {
   bookingCodeSchema,
   idSchema,
   longTextSchema,
+  reportNumberSchema,
   reportStatusSchema,
   sampleRefSchema,
   sha256Schema,
@@ -60,6 +61,8 @@ export const reportSchema = z.object({
   id: idSchema,
   bookingId: idSchema,
   ulr: z.string(),
+  /** The lab's own report number, shown beside the ULR; `null` on reports uploaded before 6.2. */
+  reportNumber: z.string().nullable(),
   version: z.int().min(1),
   status: reportStatusSchema,
   /** The sample this PDF covers; `null` on an older report that covers all samples of the booking. */
@@ -96,6 +99,8 @@ export type Report = z.infer<typeof reportSchema>;
 export const uploadReportBodySchema = z.object({
   fileId: idSchema,
   ulr: ulrSchema,
+  /** The lab's own report number printed on the PDF (section 6.2). */
+  reportNumber: reportNumberSchema,
   sampleId: idSchema,
   confirmedCode: z.string().trim().toUpperCase().pipe(bookingCodeSchema),
 });
@@ -167,6 +172,8 @@ const publicSampleSchema = z.object({
  */
 export const sharedReportSchema = z.object({
   ulr: z.string(),
+  /** The lab's own report number, shown beside the ULR; `null` on older reports. */
+  reportNumber: z.string().nullable(),
   version: z.int().min(1),
   status: reportStatusSchema,
   currentVersion: z.int().min(1),
@@ -193,6 +200,8 @@ export type UlrParams = z.infer<typeof ulrParamsSchema>;
  */
 export const verifyReportSchema = z.object({
   ulr: z.string(),
+  /** The lab's own report number, shown beside the ULR; `null` on older reports. */
+  reportNumber: z.string().nullable(),
   lab: publicLabSchema,
   sample: publicSampleSchema,
   current: z.object({

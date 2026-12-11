@@ -217,6 +217,8 @@ export type BookingDeadlines = z.infer<typeof bookingDeadlinesSchema>;
 export const reportBriefSchema = z.object({
   id: idSchema,
   ulr: z.string(),
+  /** The lab's own report number, shown beside the ULR; `null` on reports uploaded before 6.2. */
+  reportNumber: z.string().nullable(),
   version: z.int().min(1),
   /** `null` for an older report that covers all samples. */
   sampleRef: sampleRefSchema.nullable(),

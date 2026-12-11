@@ -1,7 +1,14 @@
 'use client';
 
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import type { CloseDisputeBody, RaiseDisputeBody, RateBookingBody, RouteQueryInput } from '@/contract';
+import type {
+  ClarifyDisputeBody,
+  CloseDisputeBody,
+  RaiseDisputeBody,
+  RateBookingBody,
+  RouteQueryInput,
+  SettleDisputeBody,
+} from '@/contract';
 import { bookingKeys, useBookingUpdate } from '@/features/booking/hooks';
 import { callApi } from '@/lib/api';
 
@@ -16,6 +23,25 @@ export const DISPUTES_PAGE_SIZE = 20;
 export function useRaiseDispute() {
   return useBookingUpdate((input: { id: string; body: RaiseDisputeBody }) =>
     callApi('bookingDisputeRaise', { params: { id: input.id }, body: input.body }),
+  );
+}
+
+/** The buyer accepts the report and closes the booking early (section 6.3). Answers with the booking, now `CLOSED`. */
+export function useConfirmSatisfied() {
+  return useBookingUpdate((input: { id: string }) => callApi('bookingConfirmSatisfied', { params: { id: input.id } }));
+}
+
+/** The lab clarifies an open dispute (section 7.1); the booking stays `DISPUTED`. Answers with the booking. */
+export function useClarifyDispute() {
+  return useBookingUpdate((input: { id: string; body: ClarifyDisputeBody }) =>
+    callApi('bookingDisputeClarify', { params: { id: input.id }, body: input.body }),
+  );
+}
+
+/** The lab settles an open dispute itself (section 7.2); the booking becomes `CLOSED`. Answers with the booking. */
+export function useSettleDispute() {
+  return useBookingUpdate((input: { id: string; body: SettleDisputeBody }) =>
+    callApi('bookingDisputeSettle', { params: { id: input.id }, body: input.body }),
   );
 }
 

@@ -180,7 +180,7 @@ function SampleBlock({ booking, sample, role }: { booking: BookingDetail; sample
             },
             report && {
               label: 'Report',
-              value: `ULR ${report.ulr}, version ${report.version}, ${SAMPLE_REPORT_STATUS[report.status]}`,
+              value: `ULR ${report.ulr}${report.reportNumber ? `, report no. ${report.reportNumber}` : ''}, version ${report.version}, ${SAMPLE_REPORT_STATUS[report.status]}`,
             },
           ]}
         />

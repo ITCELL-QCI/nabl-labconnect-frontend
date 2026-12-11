@@ -42,7 +42,10 @@ export const JOURNEY_ACTIONS = [
   'check_in',
   'upload_report',
   'amend_report',
+  'clarify_dispute',
+  'settle_dispute',
   'raise_dispute',
+  'confirm_satisfied',
   'rate',
   'close_dispute',
   'clear_flags',
@@ -76,11 +79,14 @@ export const REQUIRED_ACTION: Record<UiAction, BookingAction | null> = {
   download_report: 'download_report',
   create_share_link: 'create_share_link',
   raise_dispute: 'raise_dispute',
+  confirm_satisfied: 'confirm_satisfied',
   rate: 'rate',
   lab_cancel: 'cancel',
   check_in: 'check_in',
   upload_report: 'upload_report',
   amend_report: 'amend_report',
+  clarify_dispute: 'clarify_dispute',
+  settle_dispute: 'settle_dispute',
   close_dispute: 'close_dispute',
   clear_flags: 'clear_flags',
   admin_cancel: 'cancel',
@@ -306,11 +312,12 @@ function buyerAction(booking: BookingDetail, now: number): Omit<NextAction, 'but
         tone: 'action',
         title: booking.reports.filter((report) => report.status === 'released').length > 1 ? 'Your reports are ready' : 'Your report is ready',
         lines: [
-          `${report ? `Released on ${formatDate(report.releasedAt)}, ULR ${report.ulr}. ` : ''}Raise a dispute until ${formatDate(booking.deadlines.disputeUntil)} if something looks wrong.`,
+          `${report ? `Released on ${formatDate(report.releasedAt)}, ULR ${report.ulr}. ` : ''}Confirm you’re satisfied to close the booking, or raise a dispute until ${formatDate(booking.deadlines.disputeUntil)} if something looks wrong.`,
         ],
         buttons: [
           { action: 'download_report', label: 'Download report', variant: 'primary' },
           { action: 'create_share_link', label: 'Create share link' },
+          { action: 'confirm_satisfied', label: 'Confirm satisfied', icon: 'check' },
           { action: 'raise_dispute', label: 'Raise a dispute' },
           { action: 'rate', label: 'Rate the lab', icon: 'star' },
         ],
@@ -330,7 +337,11 @@ function buyerAction(booking: BookingDetail, now: number): Omit<NextAction, 'but
       return {
         tone: 'calm',
         title: 'Completed',
-        lines: booking.dispute?.adminNote ? [`Dispute closed by Lab Connect: “${booking.dispute.adminNote}”`] : [],
+        lines: booking.dispute?.adminNote
+          ? [`${booking.dispute.closedByRole === 'lab' ? 'Dispute settled by the lab' : 'Dispute closed by Lab Connect'}: “${booking.dispute.adminNote}”`]
+          : booking.dispute?.closedByRole === 'lab'
+            ? ['Dispute settled by the lab.']
+            : [],
         buttons: [
           { action: 'download_report', label: 'Download report', variant: 'primary' },
           { action: 'rate', label: 'Rate the lab', icon: 'star' },
@@ -427,12 +438,16 @@ function labAction(booking: BookingDetail, now: number): Omit<NextAction, 'butto
     }
     case 'DISPUTED':
       return {
-        tone: 'calm',
+        tone: 'action',
         title: 'Buyer raised a dispute',
-        lines: [`${booking.dispute ? `“${booking.dispute.note}” ` : ''}Lab Connect will contact you.`],
+        lines: [
+          `${booking.dispute ? `“${booking.dispute.note}” (${DISPUTE_REASON_LABEL[booking.dispute.reason]}) ` : ''}Clarify it for the buyer, issue an amendment, or settle it yourself.`,
+        ],
         buttons: [
           { action: 'download_report', label: 'View report' },
+          { action: 'clarify_dispute', label: 'Clarify' },
           { action: 'amend_report', label: 'Issue amendment' },
+          { action: 'settle_dispute', label: 'Settle dispute', variant: 'primary' },
         ],
       };
     default:

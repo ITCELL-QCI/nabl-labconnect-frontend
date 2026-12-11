@@ -122,6 +122,13 @@ export const ulrSchema = z
   .toUpperCase()
   .regex(/^[A-Z0-9][A-Z0-9-]{5,39}$/, 'Expected 6 to 40 letters and digits');
 
+/**
+ * The lab's own report number, printed on the report beside the ULR (proposal
+ * section 6.2). Free-form because each lab numbers its reports its own way;
+ * stored trimmed.
+ */
+export const reportNumberSchema = z.string().trim().min(1).max(60);
+
 /* ---------- enum schemas ---------- */
 
 export const roleSchema = z.enum(ROLES);

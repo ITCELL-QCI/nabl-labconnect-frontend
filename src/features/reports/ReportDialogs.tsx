@@ -182,8 +182,11 @@ function UploadForm({ booking }: { booking: BookingDetail }) {
         <Field label="Booking ID" error={errors.confirmedCode?.message}>
           <Input placeholder="LS-…" autoComplete="off" {...register('confirmedCode')} />
         </Field>
-        <Field label="ULR printed on the report" className="col-span-full" error={errors.ulr?.message}>
+        <Field label="ULR printed on the report" error={errors.ulr?.message}>
           <Input placeholder="TC778126000041F" autoComplete="off" {...register('ulr')} />
+        </Field>
+        <Field label="Report number" hint="Your own report number, shown beside the ULR." error={errors.reportNumber?.message}>
+          <Input placeholder="LAB/2026/0041" autoComplete="off" {...register('reportNumber')} />
         </Field>
         <Field label="Signed report PDF" className="col-span-full" error={errors.file?.message}>
           <Controller

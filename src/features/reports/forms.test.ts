@@ -19,13 +19,19 @@ describe('upload report form', () => {
     confirmedCode: 'ls-24811',
     sampleId: SAMPLE,
     ulr: ' tc778126000041f ',
+    reportNumber: 'LAB/2026/0041',
     file: pdf,
   };
 
   it('is for one sample and normalises code and ULR', async () => {
     const { values, errors } = await resolve(uploadReportResolver, filled);
     expect(errors).toEqual({});
-    expect(values).toEqual({ confirmedCode: 'LS-24811', sampleId: SAMPLE, ulr: 'TC778126000041F' });
+    expect(values).toEqual({ confirmedCode: 'LS-24811', sampleId: SAMPLE, ulr: 'TC778126000041F', reportNumber: 'LAB/2026/0041' });
+  });
+
+  it('needs the lab’s report number', async () => {
+    const { errors } = await resolve(uploadReportResolver, { ...filled, reportNumber: '' });
+    expect(messageAt(errors, 'reportNumber')).toBeTruthy();
   });
 
   it('needs the sample', async () => {
