@@ -18,9 +18,7 @@ const at = (hours: number) => new Date(NOW + hours * 3_600_000).toISOString();
 const id = (n: number) => `00000000-0000-4000-8000-${String(n).padStart(12, '0')}`;
 
 const PRICE = {
-  unitSumPaise: 85000,
   sampleCount: 2,
-  priceAdjustmentPaise: 0,
   testsPaise: 170000,
   gstRateBps: 1800,
   gstPaise: 30600,
@@ -30,20 +28,59 @@ const PRICE = {
   totalPaise: 206618,
 };
 
+/** What a sample's status is while the booking is in `status`. */
+function sampleStatusFor(status: BookingStatus): BookingDetail['samples'][number]['status'] {
+  switch (status) {
+    case 'REQUESTED':
+    case 'COUNTERED':
+    case 'REJECTED':
+    case 'EXPIRED':
+    case 'WITHDRAWN':
+      return 'requested';
+    case 'DEVIATION_PENDING':
+      return 'deviation';
+    case 'IN_TESTING':
+      return 'in_testing';
+    case 'RELEASED':
+    case 'DISPUTED':
+    case 'CLOSED':
+      return 'released';
+    case 'INTAKE_REJECTED':
+      return 'intake_rejected';
+    case 'CANCELLED':
+      return 'cancelled';
+    default:
+      return 'accepted';
+  }
+}
+
+function sample(n: number, seq: number, name: string, status: BookingStatus): BookingDetail['samples'][number] {
+  return {
+    id: id(n),
+    seq,
+    sampleRef: `LS-24801-S${seq}`,
+    name,
+    grade: seq === 1 ? 'Fe 550D' : null,
+    quantity: seq === 1 ? '3 pieces × 600 mm' : null,
+    status: sampleStatusFor(status),
+    rejectReason: null,
+    rejectNote: null,
+    testsPaise: 85000,
+    totalPaise: 103309,
+    requestForm: null,
+    labSampleId: null,
+    intake: null,
+  };
+}
+
 function detail(status: BookingStatus, role: Role, over: Partial<BookingDetail> = {}): BookingDetail {
   const booking: BookingDetail = {
     id: id(1),
     code: 'LS-24801',
     status,
-    itemName: 'TMT bars, 16 mm',
-    grade: 'Fe 550D',
-    batchNo: 'HT-2611-07',
-    sampleCount: 2,
-    qtyPerSample: '3 pieces × 600 mm',
     hazardClass: 'none',
     dispatchMode: 'courier',
     requestedDate: '2026-12-04',
-    slot: { id: id(2), label: 'morning', startTime: '10:00', endTime: '13:00' },
     notes: null,
     rejectReason: null,
     rejectNote: null,
@@ -73,14 +110,13 @@ function detail(status: BookingStatus, role: Role, over: Partial<BookingDetail> 
       site: { id: id(5), label: 'Chakan plant, Pune', address: 'Gat No. 312', city: 'Pune', pincode: '410501' },
     },
     lines: [
-      { id: id(6), scopeLineId: id(7), parameter: 'Tensile strength, yield stress', product: 'Steel bars', method: 'IS 1608', unitPricePaise: 85000, tatDays: 3 },
+      { id: id(6), sampleId: id(8), scopeLineId: id(7), parameter: 'Tensile strength, yield stress', product: 'Steel bars', method: 'IS 1608', unitPricePaise: 85000, tatDays: 3, isAccredited: true },
     ],
     samples: [
-      { id: id(8), seq: 1, sampleRef: 'LS-24801-S1', labSampleId: null },
-      { id: id(9), seq: 2, sampleRef: 'LS-24801-S2', labSampleId: null },
+      sample(8, 1, 'TMT bars, 16 mm', status),
+      sample(9, 2, 'MS plate, 10 mm', status),
     ],
     counter: null,
-    requestForms: [],
     documents: [],
     price: PRICE,
     payment: null,
@@ -109,13 +145,13 @@ const COUNTER: NonNullable<BookingDetail['counter']> = {
   status: 'pending',
   respondBy: at(20),
   createdAt: at(-0.5),
-  proposedPrice: { ...PRICE, priceAdjustmentPaise: 50000, testsPaise: 220000, totalPaise: 267388 },
 };
 
 const REPORT: BookingDetail['reports'][number] = {
   id: id(20),
   bookingId: id(1),
   ulr: 'TC778126000000123F',
+  reportNumber: 'LAB/2026/0041',
   version: 1,
   status: 'released',
   sampleId: null,
@@ -152,7 +188,6 @@ describe('next action: buyer', () => {
     expect(next.lines).toEqual([
       'New arrival date: 7 Dec 2026 · price change: +₹500',
       '“Our next free slot is 7 Dec.”',
-      'New total: ₹2,673.88.',
       'Reply within 20 h 0 min.',
     ]);
     expect(next.buttons.map((b) => [b.action, b.label, b.variant])).toEqual([
@@ -165,10 +200,21 @@ describe('next action: buyer', () => {
     const next = nextAction(detail('ACCEPTED', 'buyer'), 'buyer', NOW);
     expect(next.title).toBe('Pay ₹2,066.18 to confirm');
     expect(next.lines[0]).toContain('Pay by 3 Dec, 5:00 am (43 h 0 min left)');
+    expect(next.lines).toHaveLength(1);
     expect(next.buttons).toEqual([
       { action: 'pay', label: 'Pay now', variant: 'primary'},
       { action: 'cancel', label: 'Cancel booking'},
     ]);
+  });
+
+  it('names the samples the lab did not accept', () => {
+    const base = detail('ACCEPTED', 'buyer');
+    const partly = detail('ACCEPTED', 'buyer', {
+      samples: [base.samples[0]!, { ...base.samples[1]!, status: 'rejected', rejectReason: 'not_applicable', rejectNote: null }],
+    });
+    const next = nextAction(partly, 'buyer', NOW);
+    expect(next.lines[0]).toMatch(/^Sigma Testing Laboratories accepted 1 of 2 samples\./);
+    expect(next.lines[1]).toBe('Not accepted: MS plate, 10 mm (test not applicable to this sample). You don’t pay for it.');
   });
 
   it('offers other labs after a rejection or an expiry, not after a withdrawal', () => {
@@ -202,9 +248,39 @@ describe('next action: buyer', () => {
     expect(actions(detail('DEVIATION_PENDING', 'buyer'), 'buyer')).toEqual(['consent_deviation', 'decline_deviation']);
     expect(actions(detail('IN_TESTING', 'buyer'), 'buyer')).toEqual([]);
     const released = detail('RELEASED', 'buyer', { reports: [REPORT] });
-    expect(actions(released, 'buyer')).toEqual(['download_report', 'create_share_link', 'raise_dispute', 'rate']);
+    expect(actions(released, 'buyer')).toEqual(['download_report', 'create_share_link', 'confirm_satisfied', 'raise_dispute', 'rate']);
     expect(nextAction(released, 'buyer', NOW).lines[0]).toContain('ULR TC778126000000123F');
-    expect(nextAction(detail('IN_TESTING', 'buyer'), 'buyer', NOW).lines).toEqual(['Report expected by 9 Dec 2026.']);
+    expect(nextAction(detail('IN_TESTING', 'buyer'), 'buyer', NOW).lines).toEqual(['Reports expected by 9 Dec 2026.']);
+    const base = detail('IN_TESTING', 'buyer');
+    const partly = detail('IN_TESTING', 'buyer', { samples: [{ ...base.samples[0]!, status: 'released' }, base.samples[1]!] });
+    expect(nextAction(partly, 'buyer', NOW).lines[0]).toBe('1 of 2 reports released. Open them under Reports below.');
+  });
+
+  it('notes when the lab settled the dispute itself (section 7.2)', () => {
+    const dispute = {
+      id: id(40),
+      reason: 'result_looks_wrong',
+      note: 'The result looks off.',
+      status: 'closed',
+      raisedAt: at(-3),
+      adminNote: 'Reissued as version 2.',
+      closedByRole: 'lab',
+      closedAt: at(-1),
+    } as const;
+    const closed = detail('CLOSED', 'buyer', { dispute });
+    expect(nextAction(closed, 'buyer', NOW).lines[0]).toBe('Dispute settled by the lab: “Reissued as version 2.”');
+  });
+
+  it('lists the samples in deviation', () => {
+    const base = detail('DEVIATION_PENDING', 'buyer');
+    const booking = detail('DEVIATION_PENDING', 'buyer', {
+      samples: [
+        { ...base.samples[0]!, intake: { outcome: 'deviation', checklist: null, note: 'Intake found: seal broken.' } },
+        { ...base.samples[1]!, status: 'in_testing' },
+      ],
+    });
+    expect(nextAction(booking, 'buyer', NOW).lines[0]).toBe('TMT bars, 16 mm, Fe 550D: Intake found: seal broken.');
+    expect(nextAction(booking, 'buyer', NOW).lines).toHaveLength(2);
   });
 
   it('turns red when the sample has not arrived', () => {
@@ -218,12 +294,12 @@ describe('next action: lab', () => {
     const next = nextAction(detail('REQUESTED', 'lab'), 'lab', NOW);
     expect(next.title).toBe('Reply within 3 h 30 min');
     expect(next.lines).toEqual([
-      'Apex Auto Components Pvt Ltd wants 1 test on 2 samples of batch HT-2611-07, arriving 4 Dec 2026 (Morning, 10 am to 1 pm).',
+      'Apex Auto Components Pvt Ltd wants 1 test on 2 samples (TMT bars, 16 mm + 1 more), arriving 4 Dec 2026.',
+      'Accept or reject each sample. A rejected sample drops out of the price.',
     ]);
     expect(next.buttons.map((b) => [b.action, b.label, b.variant])).toEqual([
-      ['accept', 'Accept', 'primary'],
-      ['counter', 'Propose changes', undefined],
-      ['reject', 'Reject', 'danger'],
+      ['accept', 'Review and accept', 'primary'],
+      ['reject', 'Reject request', 'danger'],
     ]);
   });
 
@@ -231,18 +307,13 @@ describe('next action: lab', () => {
     expect(nextAction(detail('REQUESTED', 'lab', { hazardClass: 'flammable' }), 'lab', NOW).lines[0]).toMatch(/Hazard: Flammable\.$/);
   });
 
-  it('does not offer a second counter', () => {
-    const countered = detail('REQUESTED', 'lab', { allowedActions: allowedActions('REQUESTED', 'lab', { counterUsed: true }) });
-    expect(actions(countered, 'lab')).toEqual(['accept', 'reject']);
-  });
-
-  it('blocks Accept while a test has no price', () => {
+  it('asks for the price of “price on request” tests when accepting', () => {
     const base = detail('REQUESTED', 'lab');
-    const unpriced = detail('REQUESTED', 'lab', { lines: [{ ...base.lines[0], unitPricePaise: null }] });
+    const unpriced = detail('REQUESTED', 'lab', { lines: [{ ...base.lines[0]!, unitPricePaise: null }] });
     const next = nextAction(unpriced, 'lab', NOW);
-    expect(next.buttons[0]).toMatchObject({ action: 'accept', disabledReason: 'Set the price with “Propose changes” first' });
-    expect(next.lines[1]).toContain('price on request');
-    expect(next.buttons[1].disabledReason).toBeUndefined();
+    expect(next.buttons[0]).toMatchObject({ action: 'accept' });
+    expect(next.buttons[0]!.disabledReason).toBeUndefined();
+    expect(next.lines[2]).toContain('price on request');
   });
 
   it('offers nothing once the reply deadline has passed', () => {
@@ -266,11 +337,17 @@ describe('next action: lab', () => {
     expect(actions(detail('IN_TESTING', 'lab'), 'lab')).toEqual(['upload_report']);
     expect(actions(detail('RELEASED', 'lab', { reports: [REPORT] }), 'lab')).toEqual(['download_report', 'amend_report']);
   });
+
+  it('lets the lab clarify, amend or settle a dispute', () => {
+    const disputed = detail('DISPUTED', 'lab', { reports: [REPORT] });
+    expect(actions(disputed, 'lab')).toEqual(['download_report', 'clarify_dispute', 'amend_report', 'settle_dispute']);
+    expect(nextAction(disputed, 'lab', NOW)).toMatchObject({ tone: 'action', title: 'Buyer raised a dispute' });
+  });
 });
 
 describe('next action: admin', () => {
   it('resolves disputes and uses controls elsewhere', () => {
-    const dispute = { id: id(40), reason: 'result_looks_wrong', note: 'Our test shows 590 MPa.', status: 'open', raisedAt: at(-2), adminNote: null, closedAt: null } as const;
+    const dispute = { id: id(40), reason: 'result_looks_wrong', note: 'Our test shows 590 MPa.', status: 'open', raisedAt: at(-2), adminNote: null, closedByRole: null, closedAt: null } as const;
     const disputed = nextAction(detail('DISPUTED', 'admin', { dispute }), 'admin', NOW);
     expect(disputed).toMatchObject({ tone: 'action', title: 'Dispute to resolve', lines: ['“Our test shows 590 MPa.” (Result looks wrong)'] });
     expect(disputed.buttons.map((b) => b.action)).toEqual(['close_dispute']);
@@ -319,15 +396,17 @@ function row(status: BookingStatus, over: Partial<BookingListItem> = {}): Bookin
     id: booking.id,
     code: booking.code,
     status,
-    itemName: booking.itemName,
-    grade: booking.grade,
-    batchNo: booking.batchNo,
-    sampleCount: 2,
+    samples: booking.samples.map(({ id: sampleId, seq, sampleRef, name, status: sampleStatus }) => ({
+      id: sampleId,
+      seq,
+      sampleRef,
+      name,
+      status: sampleStatus,
+    })),
     hazardClass: 'none',
     dispatchMode: 'courier',
     requestedDate: booking.requestedDate,
-    slotLabel: 'morning',
-    lines: [{ parameter: 'Tensile strength', method: 'IS 1608', unitPricePaise: 85000 }],
+    lines: [{ sampleId: id(8), parameter: 'Tensile strength', method: 'IS 1608', unitPricePaise: 85000, isAccredited: true }],
     lab: { id: booking.lab.id, name: booking.lab.name },
     buyer: { orgId: booking.buyer.orgId, orgName: booking.buyer.orgName },
     flags: [],
@@ -354,8 +433,8 @@ describe('booking row: what happens next', () => {
     expect(nextLine(row('COUNTERED'), 'lab', NOW)).toBe('Waiting for buyer');
     expect(nextLine(row('ACCEPTED'), 'buyer', NOW)).toBe('Pay by 3 Dec, 5:00 am');
     expect(nextLine(row('ACCEPTED'), 'lab', NOW)).toBe('Payment due 3 Dec, 5:00 am');
-    expect(nextLine(row('PAID'), 'buyer', NOW)).toBe('Send the sample by 4 Dec 2026');
-    expect(nextLine(row('PAID'), 'admin', NOW)).toBe('Sample due 4 Dec 2026');
+    expect(nextLine(row('PAID'), 'buyer', NOW)).toBe('Send the samples by 4 Dec 2026');
+    expect(nextLine(row('PAID'), 'admin', NOW)).toBe('Samples due 4 Dec 2026');
   });
 
   it('shows dispatch, report and refund facts', () => {
@@ -365,7 +444,7 @@ describe('booking row: what happens next', () => {
       'Drop-off on 3 Dec 2026',
     );
     expect(nextLine(row('IN_TESTING'), 'buyer', NOW)).toBe('Report expected by 9 Dec 2026');
-    const reports = [{ id: id(20), ulr: 'TC778126000000123F', version: 1, sampleRef: null, releasedAt: at(-24) }];
+    const reports = [{ id: id(20), ulr: 'TC778126000000123F', reportNumber: 'LAB/2026/0041', version: 1, sampleRef: null, releasedAt: at(-24) }];
     expect(nextLine(row('RELEASED', { reports }), 'buyer', NOW)).toBe('ULR TC778126000000123F');
     expect(nextLine(row('WITHDRAWN'), 'buyer', NOW)).toBe('No payment taken');
     expect(nextLine(row('CANCELLED', { refund: { amountPaise: 206618, status: 'pending' } }), 'buyer', NOW)).toBe(

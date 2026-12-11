@@ -38,7 +38,7 @@ export function readUlr(param: string | null): string | null {
 }
 
 function sampleText(sample: VerifyReport['sample']): string {
-  return `${sample.itemName}, batch ${sample.batchNo}${sample.sampleRef ? ` (sample ${sample.sampleRef})` : ''}`;
+  return `${sample.grade ? `${sample.name}, ${sample.grade}` : sample.name}${sample.sampleRef ? ` (sample ${sample.sampleRef})` : ''}`;
 }
 
 function CheckPdf({ report }: { report: VerifyReport }) {
@@ -136,6 +136,7 @@ function Result({ ulr }: { ulr: string }) {
             className="my-0"
             items={[
               { label: 'ULR', value: report.ulr },
+              ...(report.reportNumber ? [{ label: 'Report number', value: report.reportNumber }] : []),
               { label: 'Issued by', value: `${report.lab.name}, ${report.lab.city} (NABL ${report.lab.nablCertNo})` },
               { label: 'Issued on', value: formatDate(report.current.releasedAt) },
               { label: 'Version', value: report.current.version },

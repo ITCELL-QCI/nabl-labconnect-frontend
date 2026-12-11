@@ -1,8 +1,6 @@
 /**
- * Recording the dispatch and correcting it afterwards. The buyer types the count and the batch
- * again; the API refuses a mismatch (`COUNT_MISMATCH`, `BATCH_MISMATCH`) and those messages are
- * shown under the field that caused them. After dispatch only the courier name, the AWB and the
- * expected arrival can change.
+ * Recording the dispatch and correcting it afterwards. Every sample goes in one shipment. After
+ * dispatch only the courier name, the AWB and the expected arrival can change.
  */
 import type { Path } from 'react-hook-form';
 import {
@@ -12,39 +10,20 @@ import {
   type DispatchMode,
   type UpdateDispatchBody,
 } from '@/contract';
-import { contractResolver, numberOrUndefined, textOrNull } from '@/lib/forms';
+import { contractResolver, textOrNull } from '@/lib/forms';
 
 export interface DispatchFormValues {
-  confirmedCount: string;
-  confirmedBatchNo: string;
   mode: DispatchMode;
   courierName: string;
   awbNo: string;
   expectedArrival: string;
 }
 
-export const DISPATCH_FIELDS = [
-  'confirmedCount',
-  'confirmedBatchNo',
-  'mode',
-  'courierName',
-  'awbNo',
-  'expectedArrival',
-] as const satisfies readonly Path<DispatchFormValues>[];
+export const DISPATCH_FIELDS = ['mode', 'courierName', 'awbNo', 'expectedArrival'] as const satisfies readonly Path<DispatchFormValues>[];
 
-export const DISPATCH_ERROR_FIELDS = {
-  COUNT_MISMATCH: 'confirmedCount',
-  BATCH_MISMATCH: 'confirmedBatchNo',
-} as const satisfies Record<string, Path<DispatchFormValues>>;
-
-/**
- * Count and batch start empty on purpose: the buyer reads them off what was packed. The mode is
- * the one chosen at booking time, and the arrival the booked date (or today, if that has passed).
- */
+/** The mode is the one chosen at booking time, and the arrival the booked date (or today, if that has passed). */
 export function dispatchDefaults(booking: { dispatchMode: DispatchMode; requestedDate: string }, today: string): DispatchFormValues {
   return {
-    confirmedCount: '',
-    confirmedBatchNo: '',
     mode: booking.dispatchMode,
     courierName: '',
     awbNo: '',
@@ -55,8 +34,6 @@ export function dispatchDefaults(booking: { dispatchMode: DispatchMode; requeste
 export function toDispatchBody(values: DispatchFormValues) {
   const courier = values.mode === 'courier';
   return {
-    confirmedCount: numberOrUndefined(values.confirmedCount),
-    confirmedBatchNo: values.confirmedBatchNo,
     mode: values.mode,
     courierName: courier ? (textOrNull(values.courierName) ?? undefined) : undefined,
     awbNo: courier ? (textOrNull(values.awbNo) ?? undefined) : undefined,

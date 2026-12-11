@@ -17,25 +17,26 @@ describe('upload report form', () => {
   const filled = {
     ...UPLOAD_REPORT_DEFAULTS,
     confirmedCode: 'ls-24811',
-    confirmedBatchNo: 'HT-2611-07',
+    sampleId: SAMPLE,
     ulr: ' tc778126000041f ',
+    reportNumber: 'LAB/2026/0041',
     file: pdf,
   };
 
-  it('covers all samples by default and normalises code and ULR', async () => {
+  it('is for one sample and normalises code and ULR', async () => {
     const { values, errors } = await resolve(uploadReportResolver, filled);
     expect(errors).toEqual({});
-    expect(values).toEqual({
-      confirmedCode: 'LS-24811',
-      confirmedBatchNo: 'HT-2611-07',
-      sampleId: null,
-      ulr: 'TC778126000041F',
-    });
+    expect(values).toEqual({ confirmedCode: 'LS-24811', sampleId: SAMPLE, ulr: 'TC778126000041F', reportNumber: 'LAB/2026/0041' });
   });
 
-  it('covers one sample when one is chosen', async () => {
-    const { values } = await resolve(uploadReportResolver, { ...filled, sampleId: SAMPLE });
-    expect(values).toMatchObject({ sampleId: SAMPLE });
+  it('needs the lab’s report number', async () => {
+    const { errors } = await resolve(uploadReportResolver, { ...filled, reportNumber: '' });
+    expect(messageAt(errors, 'reportNumber')).toBeTruthy();
+  });
+
+  it('needs the sample', async () => {
+    const { errors } = await resolve(uploadReportResolver, { ...filled, sampleId: '' });
+    expect(messageAt(errors, 'sampleId')).toBeTruthy();
   });
 
   it('needs the PDF and a ULR of the right shape', async () => {

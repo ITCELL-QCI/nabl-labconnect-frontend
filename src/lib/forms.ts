@@ -106,7 +106,7 @@ export function applyApiError<V extends FieldValues>(
 
 /**
  * Like `applyApiError`, and also puts a business error that is about one input (for example
- * `BATCH_MISMATCH` on the batch the person typed) under that input with the API's message.
+ * `BOOKING_CODE_MISMATCH` on the code the person typed) under that input with the API's message.
  * Returns the message for the form as a whole, or null when the error found its input.
  */
 export function applyApiErrorWithCodes<V extends FieldValues>(

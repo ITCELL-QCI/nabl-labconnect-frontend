@@ -24,8 +24,10 @@ export const disputeSchema = z.object({
   note: z.string(),
   status: disputeStatusSchema,
   raisedAt: timestampSchema,
-  /** The admin's closing note; `null` while open. */
+  /** The closing note — the admin's, or the lab's when it settled; `null` while open or when none was given. */
   adminNote: z.string().nullable(),
+  /** Who closed it: `admin` (reviewed and closed) or `lab` (settled it directly, section 7.2); `null` while open. */
+  closedByRole: z.enum(['lab', 'admin']).nullable(),
   closedAt: timestampSchema.nullable(),
 });
 export type Dispute = z.infer<typeof disputeSchema>;
@@ -87,3 +89,25 @@ export const closeDisputeBodySchema = z.object({
   adminNote: longTextSchema,
 });
 export type CloseDisputeBody = z.infer<typeof closeDisputeBodySchema>;
+
+/**
+ * `POST /bookings/:id/dispute/clarify`: the lab posts a clarification on the
+ * booking's open dispute (section 7.1). It is added to the timeline and the buyer
+ * is notified; the booking stays `DISPUTED`. More than one clarification is
+ * allowed. A dispute that is not open is `DISPUTE_ALREADY_CLOSED`.
+ */
+export const clarifyDisputeBodySchema = z.object({
+  message: longTextSchema,
+});
+export type ClarifyDisputeBody = z.infer<typeof clarifyDisputeBodySchema>;
+
+/**
+ * `POST /bookings/:id/dispute/settle`: the lab settles the booking's open dispute
+ * itself (section 7.2), moving the booking from `DISPUTED` to `CLOSED`. The
+ * optional note is shown to the buyer and the admin. A dispute that is not open is
+ * `DISPUTE_ALREADY_CLOSED`.
+ */
+export const settleDisputeBodySchema = z.object({
+  note: longTextSchema.optional(),
+});
+export type SettleDisputeBody = z.infer<typeof settleDisputeBodySchema>;

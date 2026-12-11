@@ -40,7 +40,7 @@ import {
   REJECT_REASONS,
   REPORT_STATUSES,
   ROLES,
-  SLOT_LABELS,
+  SAMPLE_STATUSES,
   USER_STATUSES,
 } from './enums';
 
@@ -122,6 +122,13 @@ export const ulrSchema = z
   .toUpperCase()
   .regex(/^[A-Z0-9][A-Z0-9-]{5,39}$/, 'Expected 6 to 40 letters and digits');
 
+/**
+ * The lab's own report number, printed on the report beside the ULR (proposal
+ * section 6.2). Free-form because each lab numbers its reports its own way;
+ * stored trimmed.
+ */
+export const reportNumberSchema = z.string().trim().min(1).max(60);
+
 /* ---------- enum schemas ---------- */
 
 export const roleSchema = z.enum(ROLES);
@@ -152,7 +159,7 @@ export const invoiceTypeSchema = z.enum(INVOICE_TYPES);
 export const disputeStatusSchema = z.enum(DISPUTE_STATUSES);
 export const disputeReasonSchema = z.enum(DISPUTE_REASONS);
 export const notificationChannelSchema = z.enum(NOTIFICATION_CHANNELS);
-export const slotLabelSchema = z.enum(SLOT_LABELS);
+export const sampleStatusSchema = z.enum(SAMPLE_STATUSES);
 
 /* ---------- params ---------- */
 
@@ -230,15 +237,10 @@ export const ERROR_CODES = [
   // booking
   'INVALID_STATE_TRANSITION',
   'DEADLINE_PASSED',
-  'SLOT_UNAVAILABLE',
-  'SLOT_HOLD_EXPIRED',
   'LAB_NOT_BOOKABLE',
   'TEST_NOT_AVAILABLE',
-  'COUNTER_ALREADY_USED',
-  /** Accept refused: a line of the booking has no price. The lab must counter with a price first. */
+  /** Accept refused: a "price on request" test of an accepted sample was given no price. */
   'UNPRICED_TEST',
-  'COUNT_MISMATCH',
-  'BATCH_MISMATCH',
   'BOOKING_CODE_MISMATCH',
   // reports
   'DUPLICATE_ULR',
@@ -282,14 +284,9 @@ export const ERROR_HTTP_STATUS: Record<ErrorCode, number> = {
   INVALID_FILE_REFERENCE: 422,
   INVALID_STATE_TRANSITION: 409,
   DEADLINE_PASSED: 409,
-  SLOT_UNAVAILABLE: 409,
-  SLOT_HOLD_EXPIRED: 409,
   LAB_NOT_BOOKABLE: 409,
   TEST_NOT_AVAILABLE: 409,
-  COUNTER_ALREADY_USED: 409,
   UNPRICED_TEST: 409,
-  COUNT_MISMATCH: 422,
-  BATCH_MISMATCH: 422,
   BOOKING_CODE_MISMATCH: 422,
   DUPLICATE_ULR: 409,
   SAMPLES_NOT_COVERED: 409,
@@ -343,15 +340,21 @@ export type FileRef = z.infer<typeof fileRefSchema>;
 export const bookingRefSchema = z.object({
   id: idSchema,
   code: bookingCodeSchema,
-  itemName: z.string(),
-  batchNo: z.string(),
+  /** The names of the booking's samples, in order. */
+  sampleNames: z.array(z.string()),
   status: bookingStatusSchema,
 });
 export type BookingRef = z.infer<typeof bookingRefSchema>;
 
 /** A short-lived download link issued by the storage adapter. */
 export const signedLinkSchema = z.object({
+  /** Saves the file (the browser downloads it under `fileName`). */
   url: z.url(),
+  /**
+   * Shows the file in the browser tab, for a preview before downloading. Only for PDFs and images
+   * (every upload is one); null for any other type.
+   */
+  viewUrl: z.url().nullable(),
   expiresAt: timestampSchema,
   fileName: z.string(),
 });

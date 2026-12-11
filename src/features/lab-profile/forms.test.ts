@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createLabTestBodySchema, updateLabTestBodySchema, type LabSlot, type LabTest } from '@/contract';
+import { createLabTestBodySchema, updateLabTestBodySchema, type LabTest } from '@/contract';
 import { messageAt as message, resolve } from '@/lib/form-testing';
 import {
   bankAccountResolver,
@@ -7,15 +7,14 @@ import {
   labDetailsResolver,
   labTestDefaults,
   labTestResolver,
-  slotsDefaults,
-  slotsResolver,
+  labTestUpdateResolver,
   toLabTestBody,
+  toLabTestUpdateBody,
   type LabTestFormValues,
 } from './forms';
 
 const typed: LabTestFormValues = {
-  discipline: 'Mechanical',
-  product: 'Steel bars and rods',
+  nablProductId: '1403',
   parameter: ' Tensile strength ',
   method: 'IS 1608 (Part 1)',
   range: '',
@@ -24,6 +23,18 @@ const typed: LabTestFormValues = {
   minQty: '3 pieces × 600 mm',
   sampleConditions: '',
   isActive: true,
+  isAccredited: 'true',
+  accreditationDeclared: true,
+};
+
+const nablProduct = {
+  id: 1403,
+  name: 'Reinforcement - Steel',
+  note: null,
+  groupCode: '1.8.2',
+  groupName: 'Building, Infrastructure & Construction Materials',
+  disciplineCode: '1.8',
+  disciplineName: 'Mechanical',
 };
 
 describe('lab test form', () => {
@@ -31,8 +42,7 @@ describe('lab test form', () => {
     const { values, errors } = await resolve(labTestResolver, typed);
     expect(errors).toEqual({});
     expect(values).toEqual({
-      discipline: 'Mechanical',
-      product: 'Steel bars and rods',
+      nablProductId: 1403,
       parameter: 'Tensile strength',
       method: 'IS 1608 (Part 1)',
       range: null,
@@ -41,7 +51,15 @@ describe('lab test form', () => {
       minQty: '3 pieces × 600 mm',
       sampleConditions: null,
       isActive: true,
+      isAccredited: true,
+      accreditationDeclared: true,
     });
+  });
+
+  it('needs a NABL product, an accreditation status and the declaration for a new test', async () => {
+    const { errors } = await resolve(labTestResolver, { ...typed, nablProductId: '', isAccredited: '' as const, accreditationDeclared: false });
+    expect(Object.keys(errors).sort()).toEqual(['accreditationDeclared', 'isAccredited', 'nablProductId']);
+    expect(message(errors, 'accreditationDeclared')).toBe('Confirm that the accreditation status is correct');
   });
 
   it('treats an empty price as "price on request"', async () => {
@@ -65,10 +83,10 @@ describe('lab test form', () => {
 
   it('puts a message on every empty required field', async () => {
     const { errors } = await resolve(labTestResolver, labTestDefaults());
-    for (const path of ['discipline', 'product', 'parameter', 'method', 'tatDays']) {
+    for (const path of ['nablProductId', 'parameter', 'method', 'tatDays', 'isAccredited']) {
       expect(message(errors, path), path).toBe('Required');
     }
-    expect(Object.keys(errors).sort()).toEqual(['discipline', 'method', 'parameter', 'product', 'tatDays']);
+    expect(Object.keys(errors).sort()).toEqual(['accreditationDeclared', 'isAccredited', 'method', 'nablProductId', 'parameter', 'tatDays']);
   });
 
   it('checks the turnaround against the contract limits', async () => {
@@ -78,11 +96,11 @@ describe('lab test form', () => {
     expect(message((await resolve(labTestResolver, { ...typed, tatDays: 'soon' })).errors, 'tatDays')).toBe('Enter a number');
   });
 
-  it('fills the edit dialog from a saved test and round-trips it', () => {
+  it('fills the edit dialog from a saved test and round-trips it', async () => {
     const saved: LabTest = {
       id: '0b8f5a0e-6f0f-4d5e-9d53-0d6f1f7f3a11',
-      discipline: 'Chemical',
-      product: 'Steel',
+      discipline: 'Mechanical',
+      product: 'Reinforcement - Steel',
       parameter: 'Carbon content',
       method: 'IS 228',
       range: '0.01 to 2%',
@@ -91,14 +109,38 @@ describe('lab test form', () => {
       minQty: null,
       sampleConditions: 'Clean drillings',
       isActive: false,
+      isAccredited: true,
+      nablProduct,
     };
     const defaults = labTestDefaults(saved);
-    expect(defaults).toMatchObject({ pricePaise: '1200.50', tatDays: '3', minQty: '', isActive: false });
-    const body = toLabTestBody(defaults);
-    expect(body).toEqual({ ...saved, id: undefined });
-    // The same full body is valid for both adding and editing.
-    expect(createLabTestBodySchema.safeParse(body).success).toBe(true);
+    expect(defaults).toMatchObject({ nablProductId: '1403', pricePaise: '1200.50', tatDays: '3', minQty: '', isActive: false, isAccredited: 'true', accreditationDeclared: false });
+
+    // Unchanged accreditation: not sent, so no declaration is needed.
+    const body = toLabTestUpdateBody(saved, defaults);
+    expect(body).toEqual({
+      nablProductId: 1403,
+      parameter: 'Carbon content',
+      method: 'IS 228',
+      range: '0.01 to 2%',
+      pricePaise: 120050,
+      tatDays: 3,
+      minQty: null,
+      sampleConditions: 'Clean drillings',
+      isActive: false,
+    });
     expect(updateLabTestBodySchema.safeParse(body).success).toBe(true);
+    expect((await resolve(labTestUpdateResolver(saved), defaults)).errors).toEqual({});
+
+    // A changed status is sent with the declaration, which must be ticked.
+    expect(message((await resolve(labTestUpdateResolver(saved), { ...defaults, isAccredited: 'false' as const })).errors, 'accreditationDeclared')).toBeDefined();
+    const declared = toLabTestUpdateBody(saved, { ...defaults, isAccredited: 'false', accreditationDeclared: true });
+    expect(declared).toMatchObject({ isAccredited: false, accreditationDeclared: true });
+
+    // An unclassified test can be saved without picking a product yet.
+    const older = { ...saved, nablProduct: null, product: 'Steel bars' };
+    expect(toLabTestUpdateBody(older, labTestDefaults(older))).not.toHaveProperty('nablProductId');
+
+    expect(createLabTestBodySchema.safeParse(toLabTestBody({ ...defaults, accreditationDeclared: true })).success).toBe(true);
     expect(labTestDefaults({ ...saved, pricePaise: null }).pricePaise).toBe('');
   });
 });
@@ -131,58 +173,6 @@ describe('bank account form', () => {
     expect(message(errors, 'holderName')).toBe('Required');
     expect(message(errors, 'accountNo')).toBe('Expected 9 to 18 digits');
     expect(message(errors, 'ifsc')).toBe('Expected an 11-character IFSC');
-  });
-});
-
-describe('weekly slots form', () => {
-  const saved: LabSlot[] = [
-    { id: '0b8f5a0e-6f0f-4d5e-9d53-0d6f1f7f3a11', weekday: 1, label: 'morning', startTime: '09:00', endTime: '12:30', capacity: 6 },
-    { id: '0b8f5a0e-6f0f-4d5e-9d53-0d6f1f7f3a12', weekday: 6, label: 'afternoon', startTime: '14:00', endTime: '17:00', capacity: 2 },
-  ];
-
-  it('lays the saved slots out on a fixed grid of 14 cells, Monday first', () => {
-    const { cells } = slotsDefaults(saved);
-    expect(cells).toHaveLength(14);
-    expect(cells[0]).toEqual({ weekday: 1, label: 'morning', open: true, startTime: '09:00', endTime: '12:30', capacity: '6' });
-    expect(cells[1]).toMatchObject({ weekday: 1, label: 'afternoon', open: false });
-    expect(cells[11]).toMatchObject({ weekday: 6, label: 'afternoon', open: true, capacity: '2' });
-    expect(cells[12]).toMatchObject({ weekday: 0, label: 'morning', open: false });
-  });
-
-  it('sends only the open cells', async () => {
-    const { values, errors } = await resolve(slotsResolver, slotsDefaults(saved));
-    expect(errors).toEqual({});
-    expect(values).toEqual({
-      slots: [
-        { weekday: 1, label: 'morning', startTime: '09:00', endTime: '12:30', capacity: 6 },
-        { weekday: 6, label: 'afternoon', startTime: '14:00', endTime: '17:00', capacity: 2 },
-      ],
-    });
-  });
-
-  it('sends an empty pattern when every cell is closed', async () => {
-    expect((await resolve(slotsResolver, slotsDefaults([]))).values).toEqual({ slots: [] });
-  });
-
-  it('shows a message under the cell that caused it, not under its position in the body', async () => {
-    const form = slotsDefaults(saved);
-    // Cell 11 is the second slot of the body (slots.1): it ends before it starts.
-    form.cells[11] = { ...form.cells[11]!, startTime: '17:00', endTime: '14:00' };
-    const { errors } = await resolve(slotsResolver, form);
-    expect(message(errors, 'cells.11.endTime')).toBe('endTime must be after startTime');
-    expect(message(errors, 'cells.0.endTime')).toBeUndefined();
-    expect(message(errors, 'cells.1.endTime')).toBeUndefined();
-
-    form.cells[11] = { ...form.cells[11]!, capacity: '' };
-    expect(message((await resolve(slotsResolver, form)).errors, 'cells.11.capacity')).toBe('Required');
-    form.cells[11] = { ...form.cells[11]!, capacity: '1001' };
-    expect(message((await resolve(slotsResolver, form)).errors, 'cells.11.capacity')).toBe('Must be 1000 or less');
-  });
-
-  it('ignores what is typed in a closed cell', async () => {
-    const form = slotsDefaults(saved);
-    form.cells[3] = { ...form.cells[3]!, open: false, startTime: '', endTime: '', capacity: 'x' };
-    expect((await resolve(slotsResolver, form)).errors).toEqual({});
   });
 });
 

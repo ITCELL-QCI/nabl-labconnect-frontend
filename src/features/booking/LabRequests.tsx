@@ -21,7 +21,7 @@ import { useNow } from '@/lib/use-now';
 import { useBookingActionUi, type ActionTarget } from './ActionDialogs';
 import { BookingRows } from './BookingRows';
 import { useBookings } from './hooks';
-import { HAZARD_LABEL, SLOT_NAME } from './labels';
+import { HAZARD_LABEL, samplesText } from './labels';
 
 const HOUR = 3_600_000;
 const QUEUE = { pageSize: 50 } as const;
@@ -46,15 +46,12 @@ function RequestCard({ item, now, busy, start }: {
     <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-[18px] gap-y-[6px] border-b border-line p-[18px] last:border-b-0 max-[600px]:grid-cols-[minmax(0,1fr)]">
       <div className="min-w-0">
         <h3 className="text-[16px]">
-          {item.code} · {item.itemName}
+          {item.code} · {samplesText(item.samples.map((sample) => sample.name))}
         </h3>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
           <span>{item.buyer.orgName}</span>
-          <span>Batch {item.batchNo}</span>
-          <span>{plural(item.sampleCount, 'sample')}</span>
-          <span>
-            Arrives {formatDate(item.requestedDate)}, {SLOT_NAME[item.slotLabel].toLowerCase()}
-          </span>
+          <span>{plural(item.samples.length, 'sample')}</span>
+          <span>Arrives {formatDate(item.requestedDate)}</span>
           {item.hazardClass !== 'none' ? <Chip tone="warn">Hazard: {HAZARD_LABEL[item.hazardClass]}</Chip> : null}
         </div>
       </div>
@@ -63,39 +60,45 @@ function RequestCard({ item, now, busy, start }: {
         <span className="font-semibold whitespace-nowrap">{formatINR(item.testsPaise)}</span>
       </div>
       <div className="col-span-full mt-[6px] grid gap-1 text-[14px]">
-        {item.lines.map((line, index) => (
-          <div key={index} className="flex justify-between gap-3 border-t border-dashed border-line pt-[6px]">
-            <span className="min-w-0">
-              {line.parameter} <span className="text-[13px] text-muted">· {line.method}</span>
-            </span>
-            <span className="text-[13px] whitespace-nowrap">
-              {line.unitPricePaise === null ? 'Price on request' : `${formatINR(line.unitPricePaise)} × ${item.sampleCount}`}
-            </span>
+        {item.samples.map((sample) => (
+          <div key={sample.id} className="grid gap-1">
+            {item.samples.length > 1 ? (
+              <div className="mt-1 text-[13px] font-semibold">
+                {sample.sampleRef} · {sample.name}
+              </div>
+            ) : null}
+            {item.lines
+              .filter((line) => line.sampleId === sample.id)
+              .map((line, index) => (
+                <div key={index} className="flex justify-between gap-3 border-t border-dashed border-line pt-[6px]">
+                  <span className="min-w-0">
+                    {line.parameter} <span className="text-[13px] text-muted">· {line.method}</span>
+                    {line.isAccredited ? null : (
+                      <>
+                        {' '}
+                        <Chip tone="warn">Non-accredited</Chip>
+                      </>
+                    )}
+                  </span>
+                  <span className="text-[13px] whitespace-nowrap">
+                    {line.unitPricePaise === null ? 'Price on request' : formatINR(line.unitPricePaise)}
+                  </span>
+                </div>
+              ))}
           </div>
         ))}
         {unpriced ? (
-          <p className="text-[13px] text-warn">
-            Includes a “price on request” test: propose changes to set its price before the booking can be accepted.
-          </p>
+          <p className="text-[13px] text-warn">Includes a “price on request” test: type its price when you accept.</p>
         ) : null}
         {overdue ? (
           <p className="text-[13px] text-bad">The time to reply has passed. This request expires shortly.</p>
         ) : null}
         <Row className="mt-2">
-          <Button
-            variant="primary"
-            size="sm"
-            disabled={busy || unpriced || overdue}
-            title={unpriced ? 'Set the price with “Propose changes” first' : undefined}
-            onClick={() => start('accept', target)}
-          >
-            {busy ? 'Accepting…' : 'Accept'}
-          </Button>
-          <Button size="sm" disabled={busy || overdue} onClick={() => start('counter', target)}>
-            Propose changes
+          <Button variant="primary" size="sm" disabled={busy || overdue} onClick={() => start('accept', target)}>
+            Review and accept
           </Button>
           <Button size="sm" variant="danger" disabled={busy || overdue} onClick={() => start('reject', target)}>
-            Reject
+            Reject request
           </Button>
           <ButtonLink href={`/bookings/${item.id}`} variant="link" size="sm">
             Details

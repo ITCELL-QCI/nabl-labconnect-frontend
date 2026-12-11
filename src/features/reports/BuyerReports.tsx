@@ -2,12 +2,21 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
-import { Button, Chip, EmptyState, ErrorState, Icon, Loading, PageHeader, Pager, Panel, Table, Td, Th } from '@/components/ui';
+import type { BookingListItem, ReportBrief } from '@/contract';
+import { Chip, EmptyState, ErrorState, Loading, PageHeader, Pager, Panel, Table, Td, Th } from '@/components/ui';
 import { BOOKINGS_PAGE_SIZE, useBookings } from '@/features/booking/hooks';
+import { samplesText } from '@/features/booking/labels';
 import { errorMessage } from '@/lib/forms';
 import { formatDate } from '@/lib/format';
 import { coverageLabel } from './coverage';
+import { OpenButtons } from '@/features/files/OpenButtons';
 import { useOpenReport } from './hooks';
+
+/** The sample a report covers, by name; every sample's name for an older whole-booking report. */
+function sampleOf(item: Pick<BookingListItem, 'samples'>, report: Pick<ReportBrief, 'sampleRef'>): string {
+  const sample = item.samples.find((entry) => entry.sampleRef === report.sampleRef);
+  return sample ? sample.name : samplesText(item.samples.map((entry) => entry.name));
+}
 
 /**
  * The buyer's Reports page: every current released report of the organisation, newest booking
@@ -16,7 +25,7 @@ import { useOpenReport } from './hooks';
 export function BuyerReports() {
   const [page, setPage] = useState(1);
   const list = useBookings({ hasReport: true, page, pageSize: BOOKINGS_PAGE_SIZE });
-  const { open, openingId } = useOpenReport();
+  const { open, isOpening } = useOpenReport();
   const rows = list.data?.items.flatMap((item) => item.reports.map((report) => ({ item, report }))) ?? [];
 
   return (
@@ -40,7 +49,7 @@ export function BuyerReports() {
               <thead>
                 <tr>
                   <Th>ULR</Th>
-                  <Th>Item and batch</Th>
+                  <Th>Sample</Th>
                   <Th>Lab</Th>
                   <Th>Issued</Th>
                   <Th>
@@ -54,12 +63,12 @@ export function BuyerReports() {
                     <Td>
                       <span className="font-medium">{report.ulr}</span>
                       {report.version > 1 ? <Chip className="ml-2">v{report.version}</Chip> : null}
+                      {report.reportNumber ? <div className="text-[13px] text-muted">Report no. {report.reportNumber}</div> : null}
                       <div className="text-[13px] text-muted">{coverageLabel(report)}</div>
                     </Td>
                     <Td>
-                      {item.itemName}
+                      {sampleOf(item, report)}
                       <div className="text-[13px] text-muted">
-                        {item.batchNo} ·{' '}
                         <Link href={`/bookings/${item.id}`} className="hover:underline">
                           {item.code}
                         </Link>
@@ -68,9 +77,13 @@ export function BuyerReports() {
                     <Td>{item.lab.name}</Td>
                     <Td className="whitespace-nowrap">{formatDate(report.releasedAt)}</Td>
                     <Td num>
-                      <Button size="sm" disabled={openingId === report.id} onClick={() => open(report.id)}>
-                        <Icon name="download" size={16} /> {openingId === report.id ? 'Opening…' : 'Download'}
-                      </Button>
+                      <span className="inline-flex gap-2">
+                        <OpenButtons
+                          name={`report ${report.ulr}`}
+                          onOpen={(mode) => void open(report.id, mode)}
+                          busy={(mode) => isOpening(report.id, mode)}
+                        />
+                      </span>
                     </Td>
                   </tr>
                 ))}

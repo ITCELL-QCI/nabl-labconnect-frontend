@@ -27,7 +27,6 @@ export const dispatchSchema = z.object({
   dispatchedAt: timestampSchema,
   /** For a courier the ETA at the lab; in person, the day of the drop. */
   expectedArrival: dateSchema,
-  confirmedCount: z.int().min(1),
 });
 export type Dispatch = z.infer<typeof dispatchSchema>;
 
@@ -38,12 +37,7 @@ export type Dispatch = z.infer<typeof dispatchSchema>;
 export const sampleSlipsSchema = z.object({
   bookingId: idSchema,
   bookingCode: bookingCodeSchema,
-  itemName: z.string(),
-  grade: z.string().nullable(),
-  batchNo: z.string(),
   hazardClass: hazardClassSchema,
-  /** The `parameter` of each booked test. */
-  tests: z.array(z.string()),
   deliverTo: z.object({
     labName: z.string(),
     address: z.string(),
@@ -55,24 +49,23 @@ export const sampleSlipsSchema = z.object({
       /** 1-based position, as in "2 of 3". */
       seq: z.int().min(1),
       sampleRef: sampleRefSchema,
+      name: z.string(),
+      grade: z.string().nullable(),
+      quantity: z.string().nullable(),
+      /** The `parameter` of each of the sample's tests. */
+      tests: z.array(z.string()),
     }),
   ),
 });
 export type SampleSlips = z.infer<typeof sampleSlipsSchema>;
 
 /**
- * `POST /bookings/:id/dispatch`: the buyer records the dispatch of a `PAID` booking.
- * `confirmedCount` and `confirmedBatchNo` are typed again by the buyer and must
- * equal the booking's sample count and batch (batch compared trimmed and
- * case-insensitively); otherwise the answer is `COUNT_MISMATCH` or
- * `BATCH_MISMATCH` and nothing is recorded (the buyer cancels and rebooks).
- * `mode` may differ from the mode chosen at booking time. A courier needs
+ * `POST /bookings/:id/dispatch`: the buyer records the dispatch of a `PAID` booking: every sample
+ * in one shipment. `mode` may differ from the mode chosen at booking time. A courier needs
  * `courierName` and `awbNo`; in person they are ignored.
  */
 export const recordDispatchBodySchema = z
   .object({
-    confirmedCount: z.int().min(1).max(20),
-    confirmedBatchNo: shortTextSchema,
     mode: dispatchModeSchema,
     courierName: shortTextSchema.optional(),
     awbNo: shortTextSchema.optional(),

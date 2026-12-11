@@ -1,8 +1,9 @@
 'use client';
 
 import type { InvoiceType } from '@/contract';
-import { Button, EmptyState, ErrorState, Icon, Loading, Panel, PanelHeader, Table, Td, Th } from '@/components/ui';
-import { useOpenLink } from '@/features/files/hooks';
+import { EmptyState, ErrorState, Loading, Panel, PanelHeader, Table, Td, Th } from '@/components/ui';
+import { type OpenMode, useOpenLink } from '@/features/files/hooks';
+import { OpenButtons } from '@/features/files/OpenButtons';
 import { ApiError, CLIENT_ERROR_CODES, callApi } from '@/lib/api';
 import { errorMessage } from '@/lib/forms';
 import { formatDate, formatINR } from '@/lib/format';
@@ -21,10 +22,12 @@ export const INVOICE_TYPE_LABEL: Record<InvoiceType, string> = {
  */
 export function InvoicesPanel({ bookingId }: { bookingId: string }) {
   const invoices = useInvoices(bookingId, true);
-  const { open, openingKey } = useOpenLink();
+  const { open, isOpening } = useOpenLink();
 
-  const download = (invoiceId: string) =>
-    open(invoiceId, async () => {
+  const download = (invoiceId: string, mode: OpenMode) =>
+    open(
+      invoiceId,
+      async () => {
       const fresh = await callApi('bookingInvoicesList', { params: { id: bookingId }, query: { pageSize: 50 } });
       const link = fresh.items.find((invoice) => invoice.id === invoiceId)?.download;
       if (!link) {
@@ -34,7 +37,9 @@ export function InvoicesPanel({ bookingId }: { bookingId: string }) {
         });
       }
       return link;
-    });
+      },
+      mode,
+    );
 
   return (
     <Panel>
@@ -76,15 +81,13 @@ export function InvoicesPanel({ bookingId }: { bookingId: string }) {
                 </Td>
                 <Td num>
                   {invoice.download ? (
-                    <Button
-                      size="sm"
-                      aria-label={`Download ${invoice.number}`}
-                      disabled={openingKey === invoice.id}
-                      onClick={() => download(invoice.id)}
-                    >
-                      <Icon name="download" size={16} />
-                      {openingKey === invoice.id ? 'Opening…' : 'PDF'}
-                    </Button>
+                    <span className="inline-flex gap-2">
+                      <OpenButtons
+                        name={invoice.number}
+                        onOpen={(mode) => void download(invoice.id, mode)}
+                        busy={(mode) => isOpening(invoice.id, mode)}
+                      />
+                    </span>
                   ) : (
                     <span className="text-[13px] whitespace-nowrap text-muted">Being prepared</span>
                   )}

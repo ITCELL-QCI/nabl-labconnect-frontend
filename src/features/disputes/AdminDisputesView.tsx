@@ -18,6 +18,7 @@ import {
   Td,
   Th,
 } from '@/components/ui';
+import { samplesText } from '@/features/booking/labels';
 import { errorMessage } from '@/lib/forms';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { CloseDisputeDialog } from './DisputeDialogs';
@@ -86,7 +87,7 @@ export function AdminDisputesView() {
                         {dispute.booking.code}
                       </Link>
                       <div className="text-[13px] text-muted">
-                        {dispute.booking.itemName} · batch {dispute.booking.batchNo}
+                        {samplesText(dispute.booking.sampleNames)}
                       </div>
                     </Td>
                     <Td className="min-w-[160px]">
@@ -99,13 +100,15 @@ export function AdminDisputesView() {
                       <div className="text-[13px] text-muted">
                         {dispute.raisedByName}, {formatDateTime(dispute.raisedAt)}
                       </div>
-                      {dispute.adminNote ? (
+                      {dispute.status === 'closed' ? (
                         <div className="mt-1 text-[13px]">
                           <span className="text-muted">
-                            Closed by {dispute.closedByName ?? 'Lab Connect'}
-                            {dispute.closedAt ? ` on ${formatDate(dispute.closedAt)}` : ''}:
-                          </span>{' '}
-                          {dispute.adminNote}
+                            {dispute.closedByRole === 'lab' ? 'Settled by the lab' : 'Closed'}
+                            {dispute.closedByName ? ` by ${dispute.closedByName}` : ''}
+                            {dispute.closedAt ? ` on ${formatDate(dispute.closedAt)}` : ''}
+                            {dispute.adminNote ? ':' : ''}
+                          </span>
+                          {dispute.adminNote ? ` ${dispute.adminNote}` : ''}
                         </div>
                       ) : null}
                     </Td>

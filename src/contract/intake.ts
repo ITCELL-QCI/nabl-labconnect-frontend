@@ -27,8 +27,8 @@ export type IntakeChecklist = z.infer<typeof intakeChecklistSchema>;
 /** The booking's intake record. */
 export const intakeSchema = z.object({
   outcome: intakeOutcomeSchema,
+  /** Overall: `accepted` when any sample was accepted, `deviation` while one waits for the buyer, `rejected` when all were. */
   checklist: intakeChecklistSchema,
-  receivedCount: z.int().min(0),
   note: z.string().nullable(),
   checkedByName: z.string(),
   checkedAt: timestampSchema,
@@ -50,38 +50,15 @@ export const findIntakeQuerySchema = z.object({
 });
 export type FindIntakeQuery = z.infer<typeof findIntakeQuerySchema>;
 
-/**
- * `POST /bookings/:id/intake`: the lab checks in a `SHIPPED` or `AWAITING_DROP`
- * booking. `outcome` picks the transition:
- * - `accepted`: every check passed and the count is right; booking goes to `IN_TESTING`
- * - `deviation`: something is off but testing may be possible; goes to
- *   `DEVIATION_PENDING` until the buyer consents or declines
- * - `rejected`: the sample cannot be tested; goes to `INTAKE_REJECTED` with a refund
- *
- * `confirmedCode` and `confirmedBatchNo` are read off the slip and typed by the
- * receiver; a difference from the booking is `BOOKING_CODE_MISMATCH` or
- * `BATCH_MISMATCH` (wrong booking opened) and nothing is recorded.
- * `accepted` with a failed check or with `receivedCount` different from the
- * booking's sample count is refused (`VALIDATION_FAILED` / `COUNT_MISMATCH`):
- * record it as a deviation or a rejection instead. Those two need a note.
- *
- * `labSampleIds` are the lab's own identifiers. For any sample left out the
- * platform makes one. Ignored when the outcome is `rejected`.
- */
-export const recordIntakeBodySchema = z
+/** The lab's finding for one sample at check-in. */
+export const sampleIntakeInputSchema = z
   .object({
-    confirmedCode: z.string().trim().toUpperCase().pipe(bookingCodeSchema),
-    confirmedBatchNo: shortTextSchema,
-    receivedCount: z.int().min(0).max(100),
-    checklist: intakeChecklistSchema,
+    sampleId: idSchema,
     outcome: intakeOutcomeSchema,
+    checklist: intakeChecklistSchema,
+    /** The lab's own identifier for the sample; the platform makes one when left out. Ignored when rejected. */
+    labSampleId: shortTextSchema.optional(),
     note: longTextSchema.optional(),
-    /** Uploads of kind `intake_photo`. */
-    photoFileIds: fileIdsSchema.default([]),
-    labSampleIds: z
-      .array(z.object({ sampleId: idSchema, labSampleId: shortTextSchema }))
-      .max(20)
-      .default([]),
   })
   .superRefine((v, ctx) => {
     if (v.outcome === 'accepted') {
@@ -97,9 +74,47 @@ export const recordIntakeBodySchema = z
     } else if (!v.note) {
       ctx.addIssue({ code: 'custom', path: ['note'], message: 'Say what is wrong' });
     }
-    const ids = v.labSampleIds.map((s) => s.sampleId);
-    if (new Set(ids).size !== ids.length) {
-      ctx.addIssue({ code: 'custom', path: ['labSampleIds'], message: 'Each sample once' });
-    }
+  });
+export type SampleIntakeInput = z.infer<typeof sampleIntakeInputSchema>;
+
+/**
+ * `POST /bookings/:id/intake`: the lab checks in a `SHIPPED` or `AWAITING_DROP` booking, with one
+ * finding per accepted sample (every one of them, each once):
+ * - `accepted`: every check passed; the sample is tested
+ * - `deviation`: something is off but testing may be possible; the buyer consents or declines
+ * - `rejected`: the sample cannot be tested; it is refunded in full
+ *
+ * The booking goes to `DEVIATION_PENDING` when any sample is a deviation, else to `IN_TESTING` when
+ * any is accepted, else (all rejected) to `INTAKE_REJECTED`. Samples rejected while the booking goes
+ * on are refunded at once.
+ *
+ * `confirmedCode` is read off a slip and typed by the receiver; a difference from the booking is
+ * `BOOKING_CODE_MISMATCH` (wrong booking opened) and nothing is recorded.
+ */
+export const recordIntakeBodySchema = z
+  .object({
+    confirmedCode: z.string().trim().toUpperCase().pipe(bookingCodeSchema),
+    samples: z.array(sampleIntakeInputSchema).min(1).max(10),
+    note: longTextSchema.optional(),
+    /** Uploads of kind `intake_photo`. */
+    photoFileIds: fileIdsSchema.default([]),
+  })
+  .superRefine((v, ctx) => {
+    const ids = v.samples.map((s) => s.sampleId);
+    if (new Set(ids).size !== ids.length) ctx.addIssue({ code: 'custom', path: ['samples'], message: 'Each sample once' });
   });
 export type RecordIntakeBody = z.infer<typeof recordIntakeBodySchema>;
+
+/**
+ * `POST /bookings/:id/deviation/consent`: the buyer answers a `DEVIATION_PENDING` booking:
+ * the samples in `sampleIds` are tested despite their deviation; every other sample in deviation
+ * is declined and refunded in full. With none consented to, use `POST /bookings/:id/deviation/decline`.
+ */
+export const consentDeviationBodySchema = z.object({
+  sampleIds: z
+    .array(idSchema)
+    .min(1)
+    .max(10)
+    .refine((ids) => new Set(ids).size === ids.length, { message: 'Each sample once' }),
+});
+export type ConsentDeviationBody = z.infer<typeof consentDeviationBodySchema>;

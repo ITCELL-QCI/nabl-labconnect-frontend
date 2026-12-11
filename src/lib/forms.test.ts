@@ -71,25 +71,24 @@ describe('applyApiError', () => {
 });
 
 describe('applyApiErrorWithCodes', () => {
-  const mismatch = new ApiError(422, { code: 'BATCH_MISMATCH', message: 'Batch must match the booking (HT-2611-07).' });
+  const mismatch = new ApiError(422, { code: 'BOOKING_CODE_MISMATCH', message: 'This slip belongs to another booking.' });
 
   it('puts a business error about one input under that input', () => {
     const setError = vi.fn();
-    const formMessage = applyApiErrorWithCodes(mismatch, setError, ['confirmedBatchNo'], {
-      BATCH_MISMATCH: 'confirmedBatchNo',
-      COUNT_MISMATCH: 'confirmedCount',
+    const formMessage = applyApiErrorWithCodes(mismatch, setError, ['confirmedCode'], {
+      BOOKING_CODE_MISMATCH: 'confirmedCode',
     });
     expect(formMessage).toBeNull();
-    expect(setError).toHaveBeenCalledWith('confirmedBatchNo', {
+    expect(setError).toHaveBeenCalledWith('confirmedCode', {
       type: 'server',
-      message: 'Batch must match the booking (HT-2611-07).',
+      message: 'This slip belongs to another booking.',
     });
   });
 
   it('falls back to applyApiError for other errors', () => {
     const setError = vi.fn();
     const error = new ApiError(409, { code: 'INVALID_STATE_TRANSITION', message: 'Already dispatched.' });
-    expect(applyApiErrorWithCodes(error, setError, ['confirmedBatchNo'], { BATCH_MISMATCH: 'confirmedBatchNo' })).toBe(
+    expect(applyApiErrorWithCodes(error, setError, ['confirmedCode'], { BOOKING_CODE_MISMATCH: 'confirmedCode' })).toBe(
       'Already dispatched.',
     );
     expect(setError).not.toHaveBeenCalled();

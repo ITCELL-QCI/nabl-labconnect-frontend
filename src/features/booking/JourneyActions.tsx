@@ -3,23 +3,25 @@
 import { useState, type ReactNode } from 'react';
 import { useForm } from 'react-hook-form';
 import type { BookingDetail, Report, Role } from '@/contract';
-import { Banner, Button, Field, FormError, Modal, Textarea, useToast } from '@/components/ui';
+import { Button, Checkbox, Field, FormError, Modal, Textarea, useToast } from '@/components/ui';
 import { AdminCancelDialog, ClearFlagsDialog, ProcessRefundDialog } from '@/features/admin/BookingAdminDialogs';
 import { RecordDispatchDialog, SlipsDialog, UpdateDispatchDialog } from '@/features/dispatch/DispatchDialogs';
-import { CloseDisputeDialog, RaiseDisputeDialog } from '@/features/disputes/DisputeDialogs';
-import { CheckInDialog, checkInTarget } from '@/features/intake/CheckInDialog';
+import { ClarifyDisputeDialog, CloseDisputeDialog, RaiseDisputeDialog, SettleDisputeDialog } from '@/features/disputes/DisputeDialogs';
+import { useConfirmSatisfied } from '@/features/disputes/hooks';
+import { CheckInDialog } from '@/features/intake/CheckInDialog';
 import { newIdempotencyKey, useStartPayment } from '@/features/payment/hooks';
 import { currentReleased } from '@/features/reports/coverage';
 import { AmendReportDialog, ReportWorkDialog, ShareLinksDialog } from '@/features/reports/ReportDialogs';
 import { REPORTS_PANEL_ID } from '@/features/reports/ReportsPanel';
 import { useOpenReport } from '@/features/reports/hooks';
 import { applyApiError, errorMessage } from '@/lib/forms';
-import { formatINR } from '@/lib/format';
+import { formatINR, plural } from '@/lib/format';
 import { cancelResolver } from './forms';
 import { useBookingAction } from './hooks';
 import type { JourneyAction } from './next-action';
+import { sampleTitle } from './labels';
 import { useRefundRates } from './rates';
-import { cancelRefundPreview, intakeRejectionPreview, refundSentence } from './refund';
+import { cancelRefundPreview, refundSentence } from './refund';
 
 interface DialogProps {
   booking: BookingDetail;
@@ -80,8 +82,8 @@ function PaidCancelDialog({ booking, role, onClose }: DialogProps & { role: Role
       <p className="mb-[14px] text-[14px]">
         {refund ? <b>{refundSentence(refund, lab ? 'lab' : 'buyer')}</b> : null}{' '}
         {lab
-          ? 'The buyer is told and the slot is freed. Return the sample if it has already arrived.'
-          : 'The lab is told and the slot is freed. Don’t send the sample.'}
+          ? 'The buyer is told. Return the samples if they have already arrived.'
+          : 'The lab is told. Don’t send the samples.'}
       </p>
       <Field label="Reason" error={errors.reason?.message}>
         <Textarea
@@ -94,61 +96,142 @@ function PaidCancelDialog({ booking, role, onClose }: DialogProps & { role: Role
   );
 }
 
-/** The buyer's answer to a deviation found at intake. */
+/** The buyer's answer to the deviations found at intake: pick the samples to test anyway, or decline them all. */
 function DeviationDialog({ booking, decline, onClose }: DialogProps & { decline: boolean }) {
   const { toast } = useToast();
-  const rates = useRefundRates();
   const act = useBookingAction();
-  const refund = intakeRejectionPreview(booking, rates);
+  const inDeviation = booking.samples.filter((sample) => sample.status === 'deviation');
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(() => new Set(inDeviation.map((sample) => sample.id)));
+  const declined = decline ? inDeviation : inDeviation.filter((sample) => !chosen.has(sample.id));
+  const refundPaise = declined.reduce((sum, sample) => sum + sample.totalPaise, 0);
+  const toggle = (id: string, on: boolean) =>
+    setChosen((current) => {
+      const next = new Set(current);
+      if (on) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  const send = () =>
+    act.mutate(
+      decline || chosen.size === 0
+        ? { type: 'decline_deviation', id: booking.id }
+        : { type: 'consent_deviation', id: booking.id, body: { sampleIds: inDeviation.filter((s) => chosen.has(s.id)).map((s) => s.id) } },
+      {
+        onSuccess: () => {
+          toast(
+            declined.length === inDeviation.length
+              ? `Not tested. Refund of ${formatINR(refundPaise)} started.`
+              : declined.length
+                ? `Thanks. Testing continues; ${formatINR(refundPaise)} refunded for the samples you declined.`
+                : 'Thanks. Testing continues.',
+          );
+          onClose();
+        },
+      },
+    );
   return (
     <Modal
       open
       onClose={onClose}
-      title={decline ? 'Decline and get a refund?' : 'Agree to the deviation?'}
+      title={decline ? 'Decline and get a refund?' : 'Choose the samples to test'}
       footer={
         <>
           <Button onClick={onClose} disabled={act.isPending}>
             Go back
           </Button>
           <Button
-            variant={decline ? 'danger' : 'primary'}
+            variant={decline || chosen.size === 0 ? 'danger' : 'primary'}
             disabled={act.isPending}
-            onClick={() =>
-              act.mutate(
-                { type: decline ? 'decline_deviation' : 'consent_deviation', id: booking.id },
-                {
-                  onSuccess: (updated) => {
-                    toast(
-                      decline
-                        ? `Sample rejected. Refund${updated.refund ? ` of ${formatINR(updated.refund.amountPaise)}` : ''} started.`
-                        : 'Thanks. Testing continues.',
-                    );
-                    onClose();
-                  },
-                },
-              )
-            }
+            onClick={send}
           >
-            {act.isPending ? 'Sending…' : decline ? 'Decline and get refund' : 'Agree and continue'}
+            {act.isPending
+              ? 'Sending…'
+              : decline || chosen.size === 0
+                ? 'Decline and get refund'
+                : `Test ${plural(chosen.size, 'sample')}`}
           </Button>
         </>
       }
     >
-      {booking.intake?.note ? (
-        <Banner tone="warn" title="Intake note:">
-          {booking.intake.note}
-        </Banner>
-      ) : null}
-      <p className="text-[14px]">
+      <div className="grid gap-3">
+        {inDeviation.map((sample) => (
+          <div key={sample.id} className="rounded-[10px] border border-line p-3">
+            {decline ? (
+              <b className="text-[14px]">
+                {sample.sampleRef} · {sampleTitle(sample)}
+              </b>
+            ) : (
+              <Checkbox checked={chosen.has(sample.id)} onChange={(event) => toggle(sample.id, event.target.checked)}>
+                <b>
+                  {sample.sampleRef} · {sampleTitle(sample)}
+                </b>
+              </Checkbox>
+            )}
+            {sample.intake?.note ? <p className="mt-1 text-[13px] text-muted">{sample.intake.note}</p> : null}
+          </div>
+        ))}
+      </div>
+      <p className="mt-3 text-[14px]">
         {decline ? (
           <>
-            The sample is not tested. <b>{refundSentence(refund, 'buyer')}</b>
+            None of these samples is tested. <b>You get a full refund of {formatINR(refundPaise)} for them.</b>
           </>
         ) : (
-          'The lab tests the sample as it is and the report notes the deviation. This cannot be undone.'
+          <>
+            The lab tests the samples you tick as they are, and their reports note the deviation.
+            {declined.length ? (
+              <>
+                {' '}
+                <b>
+                  The other {plural(declined.length, 'sample')} {declined.length === 1 ? 'is' : 'are'} not tested; you get{' '}
+                  {formatINR(refundPaise)} back for {declined.length === 1 ? 'it' : 'them'}.
+                </b>
+              </>
+            ) : null}{' '}
+            This cannot be undone.
+          </>
         )}
       </p>
       <FormError>{act.isError ? errorMessage(act.error) : null}</FormError>
+    </Modal>
+  );
+}
+
+/** The buyer accepts the released report and closes the booking early (section 6.3), waiving the dispute window. */
+function ConfirmSatisfiedDialog({ booking, onClose }: DialogProps) {
+  const { toast } = useToast();
+  const confirm = useConfirmSatisfied();
+  const submit = () =>
+    confirm.mutate(
+      { id: booking.id },
+      {
+        onSuccess: () => {
+          toast('Thanks — the booking is closed. You can still download the report and rate the lab.');
+          onClose();
+        },
+        onError: (error) => toast(errorMessage(error), { tone: 'bad' }),
+      },
+    );
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title="Confirm you’re satisfied?"
+      footer={
+        <>
+          <Button onClick={onClose} disabled={confirm.isPending}>
+            Go back
+          </Button>
+          <Button variant="primary" disabled={confirm.isPending} onClick={submit}>
+            {confirm.isPending ? 'Closing…' : 'Confirm satisfied'}
+          </Button>
+        </>
+      }
+    >
+      <p className="text-[14px]">
+        This closes the booking now and tells the lab you’re happy with the report. You won’t be able to raise a dispute
+        afterwards, but you can still download the report and rate the lab.
+      </p>
     </Modal>
   );
 }
@@ -166,6 +249,9 @@ type Dialog =
         | 'upload'
         | 'amend'
         | 'raise_dispute'
+        | 'confirm_satisfied'
+        | 'clarify_dispute'
+        | 'settle_dispute'
         | 'close_dispute'
         | 'clear_flags'
         | 'admin_cancel'
@@ -187,7 +273,7 @@ export function useJourneyActions(booking: BookingDetail, role: Role) {
   const { toast } = useToast();
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const pay = useStartPayment();
-  const { open: openReport, openingId } = useOpenReport();
+  const { open: openReport, isOpening } = useOpenReport();
   const released = currentReleased(booking.reports);
 
   const handlers: Record<JourneyAction, () => void> = {
@@ -206,9 +292,12 @@ export function useJourneyActions(booking: BookingDetail, role: Role) {
     check_in: () => setDialog({ kind: 'check_in' }),
     upload_report: () => setDialog({ kind: 'upload' }),
     amend_report: () => setDialog({ kind: 'amend' }),
-    download_report: () => (released.length === 1 ? void openReport(released[0]!.id) : scrollToReports()),
+    download_report: () => (released.length === 1 ? void openReport(released[0]!.id, 'download') : scrollToReports()),
     create_share_link: () => (released.length === 1 ? setDialog({ kind: 'share', reportId: released[0]!.id }) : scrollToReports()),
     raise_dispute: () => setDialog({ kind: 'raise_dispute' }),
+    confirm_satisfied: () => setDialog({ kind: 'confirm_satisfied' }),
+    clarify_dispute: () => setDialog({ kind: 'clarify_dispute' }),
+    settle_dispute: () => setDialog({ kind: 'settle_dispute' }),
     rate: () => undefined,
     close_dispute: () => setDialog({ kind: 'close_dispute' }),
     clear_flags: () => setDialog({ kind: 'clear_flags' }),
@@ -219,7 +308,7 @@ export function useJourneyActions(booking: BookingDetail, role: Role) {
   /** Actions in progress, so their buttons can say so. */
   const busy: Partial<Record<JourneyAction, string>> = {
     ...(pay.isPending || pay.isSuccess ? { pay: 'Opening checkout…' } : {}),
-    ...(openingId && released.length === 1 ? { download_report: 'Opening…' } : {}),
+    ...(released.length === 1 && isOpening(released[0]!.id) ? { download_report: 'Downloading…' } : {}),
   };
 
   const close = () => setDialog(null);
@@ -243,7 +332,7 @@ export function useJourneyActions(booking: BookingDetail, role: Role) {
         dialogs = <DeviationDialog booking={booking} decline={dialog.kind === 'decline'} onClose={close} />;
         break;
       case 'check_in':
-        dialogs = <CheckInDialog target={checkInTarget(booking)} onClose={close} />;
+        dialogs = <CheckInDialog booking={booking} onClose={close} />;
         break;
       case 'upload':
         dialogs = <ReportWorkDialog bookingId={booking.id} code={booking.code} onClose={close} />;
@@ -253,6 +342,15 @@ export function useJourneyActions(booking: BookingDetail, role: Role) {
         break;
       case 'raise_dispute':
         dialogs = <RaiseDisputeDialog booking={booking} onClose={close} />;
+        break;
+      case 'confirm_satisfied':
+        dialogs = <ConfirmSatisfiedDialog booking={booking} onClose={close} />;
+        break;
+      case 'clarify_dispute':
+        dialogs = <ClarifyDisputeDialog booking={booking} onClose={close} />;
+        break;
+      case 'settle_dispute':
+        dialogs = <SettleDisputeDialog booking={booking} onClose={close} />;
         break;
       case 'close_dispute':
         dialogs = booking.dispute ? (

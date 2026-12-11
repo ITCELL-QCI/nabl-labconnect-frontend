@@ -3,9 +3,10 @@
 
 /**
  * The lab's own profile: details, request form template, tests and prices,
- * slots, holidays and bank account. Every endpoint is scoped to the caller's lab site.
+ * required sample fields, holidays and bank account. Every endpoint is scoped to the caller's lab site.
  */
 import { z } from 'zod';
+import { nablProductSchema } from './nabl';
 import {
   accreditationStatusSchema,
   dateSchema,
@@ -20,8 +21,6 @@ import {
   pincodeSchema,
   queryBooleanSchema,
   shortTextSchema,
-  slotLabelSchema,
-  timeOfDaySchema,
   timestampSchema,
 } from './common';
 import { BOOKABILITY_ISSUES } from './enums';
@@ -55,6 +54,22 @@ export const labMaterialSchema = z.object({
 });
 export type LabMaterial = z.infer<typeof labMaterialSchema>;
 
+/* ---------- sample fields ---------- */
+
+/** The sample fields a lab may make required. A sample's name is always required. */
+export const SAMPLE_FIELD_KEYS = ['grade', 'quantity'] as const;
+export type SampleFieldKey = (typeof SAMPLE_FIELD_KEYS)[number];
+
+/**
+ * Which sample fields buyers must fill in when booking this lab. Both are optional until the lab
+ * says otherwise. `PUT /lab/sample-fields` takes it and answers with the profile.
+ */
+export const sampleFieldRulesSchema = z.object({
+  grade: z.enum(['required', 'optional']).default('optional'),
+  quantity: z.enum(['required', 'optional']).default('optional'),
+});
+export type SampleFieldRules = z.infer<typeof sampleFieldRulesSchema>;
+
 /** `GET /lab/profile` response; also returned by `PATCH /lab/profile` and `PUT /lab/request-form/settings`. */
 export const labProfileSchema = z.object({
   id: idSchema,
@@ -71,6 +86,7 @@ export const labProfileSchema = z.object({
   /** Free text shown to buyers and printed on sample slips, e.g. "Mon to Sat, 9:30 am to 6 pm". */
   receivingHours: z.string(),
   acceptingBookings: z.boolean(),
+  sampleFieldRules: sampleFieldRulesSchema,
   /**
    * The materials of the lab's active tests, plus any with a saved form but no active test, in the
    * order the lab added them. Each has its own request form; a new material starts on the default
@@ -143,11 +159,17 @@ export type SetRequestFormSettingsBody = z.infer<typeof setRequestFormSettingsBo
 
 /* ---------- tests (scope lines) ---------- */
 
-/** One test the lab offers. Plain text; there is no taxonomy. */
+/**
+ * One test the lab offers. `parameter` is the lab's own name for the test, the only name buyers
+ * see. A classified test belongs to a NABL 120 product, and its `product` and `discipline` are that
+ * product's name and discipline; a test added before classification (`nablProduct: null`) keeps
+ * the text it was added with until the lab picks a product.
+ */
 export const labTestSchema = z.object({
   id: idSchema,
   discipline: z.string(),
   product: z.string(),
+  /** The lab's name for the test. */
   parameter: z.string(),
   method: z.string(),
   range: z.string().nullable(),
@@ -158,22 +180,29 @@ export const labTestSchema = z.object({
   minQty: z.string().nullable(),
   sampleConditions: z.string().nullable(),
   isActive: z.boolean(),
+  /** As declared by the lab, which is responsible for it. */
+  isAccredited: z.boolean(),
+  nablProduct: nablProductSchema.nullable(),
 });
 export type LabTest = z.infer<typeof labTestSchema>;
 
-/** `GET /lab/tests` query. */
+/** `GET /lab/tests` query. `classified: false` lists the tests still to be filed under a NABL product. */
 export const listLabTestsQuerySchema = pageQuerySchema.extend({
   isActive: queryBooleanSchema.optional(),
+  classified: queryBooleanSchema.optional(),
 });
 export type ListLabTestsQuery = z.infer<typeof listLabTestsQuerySchema>;
 
 export const labTestListSchema = paginated(labTestSchema);
 export type LabTestList = z.infer<typeof labTestListSchema>;
 
-/** `POST /lab/tests`. */
+/** Ticked by the lab whenever it sets `isAccredited`: it answers for the declaration. */
+const accreditationDeclaredSchema = z.literal(true, { error: 'Confirm that the accreditation status is correct' });
+
+/** `POST /lab/tests`. `discipline` and `product` come from the NABL product. */
 export const createLabTestBodySchema = z.object({
-  discipline: shortTextSchema,
-  product: shortTextSchema,
+  nablProductId: z.int().positive(),
+  /** The lab's name for the test. */
   parameter: shortTextSchema,
   method: shortTextSchema,
   range: shortTextSchema.nullable().default(null),
@@ -182,14 +211,18 @@ export const createLabTestBodySchema = z.object({
   minQty: shortTextSchema.nullable().default(null),
   sampleConditions: z.string().trim().min(1).max(500).nullable().default(null),
   isActive: z.boolean().default(true),
+  isAccredited: z.boolean(),
+  accreditationDeclared: accreditationDeclaredSchema,
 });
 export type CreateLabTestBody = z.infer<typeof createLabTestBodySchema>;
 
-/** `PATCH /lab/tests/:id`. Existing bookings keep the price they copied. */
+/**
+ * `PATCH /lab/tests/:id`. Existing bookings keep the price they copied. Sending `nablProductId`
+ * files the test under that product; sending `isAccredited` needs `accreditationDeclared`.
+ */
 export const updateLabTestBodySchema = z
   .object({
-    discipline: shortTextSchema,
-    product: shortTextSchema,
+    nablProductId: z.int().positive(),
     parameter: shortTextSchema,
     method: shortTextSchema,
     range: shortTextSchema.nullable(),
@@ -198,61 +231,17 @@ export const updateLabTestBodySchema = z
     minQty: shortTextSchema.nullable(),
     sampleConditions: z.string().trim().min(1).max(500).nullable(),
     isActive: z.boolean(),
+    isAccredited: z.boolean(),
+    accreditationDeclared: accreditationDeclaredSchema,
   })
   .partial()
-  .refine((v) => Object.values(v).some((x) => x !== undefined), { message: 'Send at least one field' });
+  .refine((v) => Object.entries(v).some(([key, x]) => key !== 'accreditationDeclared' && x !== undefined), { message: 'Send at least one field' })
+  .refine((v) => v.isAccredited === undefined || v.accreditationDeclared === true, {
+    path: ['accreditationDeclared'],
+    message: 'Confirm that the accreditation status is correct',
+  });
 export type UpdateLabTestBody = z.infer<typeof updateLabTestBodySchema>;
 
-/* ---------- slots ---------- */
-
-/** Weekday number: 0 is Sunday, 6 is Saturday (as JavaScript's `Date#getDay`). */
-export const weekdaySchema = z.int().min(0).max(6);
-
-export const labSlotInputSchema = z
-  .object({
-    weekday: weekdaySchema,
-    label: slotLabelSchema,
-    startTime: timeOfDaySchema,
-    endTime: timeOfDaySchema,
-    /** Bookings the lab takes in this slot on one day. 0 closes the slot. */
-    capacity: z.int().min(0).max(1000),
-  })
-  .refine((v) => v.startTime < v.endTime, { message: 'endTime must be after startTime', path: ['endTime'] });
-export type LabSlotInput = z.infer<typeof labSlotInputSchema>;
-
-export const labSlotSchema = z.object({
-  id: idSchema,
-  weekday: weekdaySchema,
-  label: slotLabelSchema,
-  startTime: timeOfDaySchema,
-  endTime: timeOfDaySchema,
-  capacity: z.int().min(0),
-});
-export type LabSlot = z.infer<typeof labSlotSchema>;
-
-/**
- * `GET /lab/slots` and `PUT /lab/slots` response. The whole weekly pattern, not a
- * page: a lab has at most 14 slots (two labels on seven weekdays).
- */
-export const labSlotsSchema = z.object({
-  slots: z.array(labSlotSchema),
-});
-export type LabSlots = z.infer<typeof labSlotsSchema>;
-
-/**
- * `PUT /lab/slots`: replaces the weekly pattern. One entry per (weekday, label)
- * at most. A (weekday, label) that is left out is removed; existing bookings in
- * it are not affected.
- */
-export const setLabSlotsBodySchema = z.object({
-  slots: z
-    .array(labSlotInputSchema)
-    .max(14)
-    .refine((slots) => new Set(slots.map((s) => `${s.weekday}:${s.label}`)).size === slots.length, {
-      message: 'Only one slot per weekday and label',
-    }),
-});
-export type SetLabSlotsBody = z.infer<typeof setLabSlotsBodySchema>;
 
 /* ---------- holidays ---------- */
 

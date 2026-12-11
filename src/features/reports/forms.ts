@@ -12,37 +12,35 @@ import {
 } from '@/contract';
 import { contractResolver, numberOrUndefined } from '@/lib/forms';
 
-/** `all` or the id of the one sample the PDF covers. */
-export type CoverageChoice = 'all' | (string & {});
-
 export interface UploadReportFormValues {
   confirmedCode: string;
-  confirmedBatchNo: string;
-  sampleId: CoverageChoice;
+  /** The sample being tested that the PDF is for. */
+  sampleId: string;
   ulr: string;
+  /** The lab's own report number printed on the PDF (section 6.2). */
+  reportNumber: string;
   file: File | null;
 }
 
 export const UPLOAD_REPORT_DEFAULTS: UploadReportFormValues = {
   confirmedCode: '',
-  confirmedBatchNo: '',
-  sampleId: 'all',
+  sampleId: '',
   ulr: '',
+  reportNumber: '',
   file: null,
 };
 
 export const UPLOAD_REPORT_FIELDS = [
   'confirmedCode',
-  'confirmedBatchNo',
   'sampleId',
   'ulr',
+  'reportNumber',
   'file',
 ] as const satisfies readonly Path<UploadReportFormValues>[];
 
 /** Business errors the API answers about one input. */
 export const REPORT_ERROR_FIELDS = {
   BOOKING_CODE_MISMATCH: 'confirmedCode',
-  BATCH_MISMATCH: 'confirmedBatchNo',
   DUPLICATE_ULR: 'ulr',
   INVALID_FILE_REFERENCE: 'file',
   UNSUPPORTED_FILE_TYPE: 'file',
@@ -52,9 +50,9 @@ export const REPORT_ERROR_FIELDS = {
 export function toUploadReportBody(values: UploadReportFormValues) {
   return {
     confirmedCode: values.confirmedCode,
-    confirmedBatchNo: values.confirmedBatchNo,
-    sampleId: values.sampleId === 'all' ? null : values.sampleId,
+    sampleId: values.sampleId,
     ulr: values.ulr,
+    reportNumber: values.reportNumber,
   };
 }
 

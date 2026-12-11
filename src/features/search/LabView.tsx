@@ -1,7 +1,7 @@
 'use client';
 
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { CertChip } from '@/components/lab';
 import { MAX_LINES_PER_BOOKING, type LabDetail } from '@/contract';
 import {
@@ -9,6 +9,7 @@ import {
   Button,
   ButtonLink,
   Checkbox,
+  Chip,
   EmptyState,
   ErrorState,
   Icon,
@@ -28,6 +29,7 @@ import {
 import { isApiError } from '@/lib/api';
 import { errorMessage } from '@/lib/forms';
 import { formatDate, formatINR, plural, todayInKolkata } from '@/lib/format';
+import { groupByProduct } from './lab';
 import { useLabDetail } from './hooks';
 import { bookHref, labBanner, parseTestIds, selectedTests, summariseSelection } from './lab';
 import { SEARCH_PATH } from './url';
@@ -55,12 +57,6 @@ function LabPage({ lab, initialIds }: { lab: LabDetail; initialIds: readonly str
       <PageHeader className="mt-3" title={lab.name} sub={lab.address}>
         <Row className="mt-[10px]">
           <CertChip lab={lab} />
-          {lab.ratingAvg !== null && lab.ratingCount > 0 ? (
-            <>
-              <span className="font-semibold text-gold">★ {lab.ratingAvg.toFixed(1)}</span>
-              <span className="text-[13px] text-muted">{plural(lab.ratingCount, 'review')}</span>
-            </>
-          ) : null}
           {lab.distanceKm === null ? null : (
             <span className="text-[13px] text-muted">{lab.distanceKm.toLocaleString('en-IN')} km away</span>
           )}
@@ -74,7 +70,7 @@ function LabPage({ lab, initialIds }: { lab: LabDetail; initialIds: readonly str
       <TwoColumn>
         <Panel>
           <PanelHeader>
-            <h2 className="flex-1">Accredited tests</h2>
+            <h2 className="flex-1">Tests</h2>
             {lab.bookable && lab.tests.length ? <span className="text-[13px] text-muted">Select the tests you need</span> : null}
           </PanelHeader>
           {lab.tests.length === 0 ? (
@@ -91,39 +87,51 @@ function LabPage({ lab, initialIds }: { lab: LabDetail; initialIds: readonly str
                 </tr>
               </thead>
               <tbody>
-                {lab.tests.map((test) => {
-                  const on = chosenIds.includes(test.id);
-                  return (
-                    <tr key={test.id}>
-                      <Td className="w-[1%]">
-                        <Checkbox
-                          aria-label={`Select ${test.parameter}`}
-                          checked={on}
-                          disabled={!lab.bookable || (full && !on)}
-                          onChange={() => toggle(test.id)}
-                        />
-                      </Td>
-                      <Td className="min-w-[200px]">
-                        <b className="font-medium">{test.parameter}</b>
-                        <div className="text-[13px] text-muted">
-                          {test.product} · {test.discipline}
-                          {test.minQty ? ` · sample: ${test.minQty}` : ''}
-                        </div>
-                        {test.sampleConditions ? <div className="text-[13px] text-muted">{test.sampleConditions}</div> : null}
-                      </Td>
-                      <Td className="min-w-[120px] text-[13px]">
-                        {test.method}
-                        {test.range ? <div className="text-muted">{test.range}</div> : null}
-                      </Td>
-                      <Td num className="whitespace-nowrap">
-                        {test.pricePaise === null ? <span className="text-muted">Price on request</span> : formatINR(test.pricePaise)}
-                      </Td>
-                      <Td num className="whitespace-nowrap">
-                        {plural(test.tatDays, 'day')}
+                {groupByProduct(lab.tests).map(([product, tests]) => (
+                  <Fragment key={product}>
+                    <tr>
+                      <Td colSpan={5} className="bg-surface-2 text-[13px] font-semibold">
+                        {product}
                       </Td>
                     </tr>
-                  );
-                })}
+                    {tests.map((test) => {
+                      const on = chosenIds.includes(test.id);
+                      return (
+                        <tr key={test.id}>
+                          <Td className="w-[1%]">
+                            <Checkbox
+                              aria-label={`Select ${test.parameter}`}
+                              checked={on}
+                              disabled={!lab.bookable || (full && !on)}
+                              onChange={() => toggle(test.id)}
+                            />
+                          </Td>
+                          <Td className="min-w-[200px]">
+                            <b className="font-medium">{test.parameter}</b>
+                            {test.isAccredited ? null : (
+                              <>
+                                {' '}
+                                <Chip tone="warn">Non-accredited</Chip>
+                              </>
+                            )}
+                            {test.minQty ? <div className="text-[13px] text-muted">Sample: {test.minQty}</div> : null}
+                            {test.sampleConditions ? <div className="text-[13px] text-muted">{test.sampleConditions}</div> : null}
+                          </Td>
+                          <Td className="min-w-[120px] text-[13px]">
+                            {test.method}
+                            {test.range ? <div className="text-muted">{test.range}</div> : null}
+                          </Td>
+                          <Td num className="whitespace-nowrap">
+                            {test.pricePaise === null ? <span className="text-muted">Price on request</span> : formatINR(test.pricePaise)}
+                          </Td>
+                          <Td num className="whitespace-nowrap">
+                            {plural(test.tatDays, 'day')}
+                          </Td>
+                        </tr>
+                      );
+                    })}
+                  </Fragment>
+                ))}
               </tbody>
             </Table>
           )}

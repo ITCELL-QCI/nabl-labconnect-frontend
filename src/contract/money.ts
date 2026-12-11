@@ -151,7 +151,7 @@ export interface RefundResult {
  * |-------------------|-------------------------------------|
  * | `buyer_cancel`    | total − cancellation fee            |
  * | `lab_cancel`      | full                                |
- * | `intake_rejected` | total − intake handling fee         |
+ * | `intake_rejected` | full (a sample rejected at intake, or its deviation declined) |
  * | `admin_cancel`    | full                                |
  * | `unapplied_payment` | full (a payment the booking could not take) |
  */
@@ -175,9 +175,8 @@ export function refundFeeRateBps(trigger: RefundTrigger, rates: RefundRates): nu
   switch (trigger) {
     case 'buyer_cancel':
       return rates.cancellationFeeRateBps;
-    case 'intake_rejected':
-      return rates.intakeHandlingFeeRateBps;
     case 'lab_cancel':
+    case 'intake_rejected':
     case 'admin_cancel':
     case 'unapplied_payment':
       return 0;

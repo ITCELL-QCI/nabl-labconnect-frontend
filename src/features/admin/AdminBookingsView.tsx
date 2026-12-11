@@ -8,7 +8,7 @@ import { errorMessage } from '@/lib/forms';
 import { ADMIN_PAGE_SIZE, useAdminBookings } from './hooks';
 import { STATUS_FILTERS, bookingsHref, readStatusFilter } from './overview';
 
-/** Admin: All bookings. Search by booking ID, item, batch, buyer or lab; filter by status. Filters live in the address. */
+/** Admin: All bookings. Search by booking ID, sample, buyer or lab; filter by status. Filters live in the address. */
 export function AdminBookingsView() {
   const router = useRouter();
   const params = useSearchParams();
@@ -36,7 +36,7 @@ export function AdminBookingsView() {
               <Input
                 type="search"
                 value={text}
-                placeholder="Booking ID, item, batch, buyer or lab"
+                placeholder="Booking ID, sample, buyer or lab"
                 onChange={(event) => setText(event.target.value)}
               />
             </Field>

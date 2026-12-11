@@ -2,17 +2,17 @@
 
 import { keepPreviousData, useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import type {
+  AcceptBookingBody,
   BookingDetail,
   CancelBookingBody,
-  CounterBookingBody,
+  ConsentDeviationBody,
   CreateBookingBody,
-  CreateSlotHoldBody,
+  ReleaseReportsBody,
   RejectBookingBody,
   Role,
   RouteQueryInput,
 } from '@/contract';
 import type { NavBadges } from '@/components/shell';
-import { searchKeys } from '@/features/search/hooks';
 import { callApi } from '@/lib/api';
 import { toCreateBookingBody } from './forms';
 
@@ -60,14 +60,13 @@ export function useBooking(
 export type BookingActionInput =
   | { type: 'withdraw'; id: string }
   | { type: 'cancel'; id: string; body: CancelBookingBody }
-  | { type: 'accept'; id: string }
+  | { type: 'accept'; id: string; body: AcceptBookingBody }
   | { type: 'reject'; id: string; body: RejectBookingBody }
-  | { type: 'counter'; id: string; body: CounterBookingBody }
   | { type: 'accept_counter'; id: string }
   | { type: 'decline_counter'; id: string }
-  | { type: 'consent_deviation'; id: string }
+  | { type: 'consent_deviation'; id: string; body: ConsentDeviationBody }
   | { type: 'decline_deviation'; id: string }
-  | { type: 'release'; id: string };
+  | { type: 'release'; id: string; body: ReleaseReportsBody };
 
 function sendAction(input: BookingActionInput): Promise<BookingDetail> {
   const params = { id: input.id };
@@ -77,21 +76,19 @@ function sendAction(input: BookingActionInput): Promise<BookingDetail> {
     case 'cancel':
       return callApi('bookingCancel', { params, body: input.body });
     case 'accept':
-      return callApi('bookingAccept', { params, body: {} });
+      return callApi('bookingAccept', { params, body: input.body });
     case 'reject':
       return callApi('bookingReject', { params, body: input.body });
-    case 'counter':
-      return callApi('bookingCounter', { params, body: input.body });
     case 'accept_counter':
       return callApi('bookingCounterAccept', { params, body: {} });
     case 'decline_counter':
       return callApi('bookingCounterDecline', { params, body: {} });
     case 'consent_deviation':
-      return callApi('bookingDeviationConsent', { params, body: {} });
+      return callApi('bookingDeviationConsent', { params, body: input.body });
     case 'decline_deviation':
       return callApi('bookingDeviationDecline', { params, body: {} });
     case 'release':
-      return callApi('bookingRelease', { params, body: {} });
+      return callApi('bookingRelease', { params, body: input.body });
   }
 }
 
@@ -131,41 +128,16 @@ export function useRefreshBooking() {
     ]);
 }
 
-/** Reserves one place in a slot while the buyer fills in the form. A new hold replaces the buyer's old one. */
-export function useSlotHold() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: (body: CreateSlotHoldBody) => callApi('bookingSlotHold', { body }),
-    onSettled: (_hold, _error, body) => queryClient.invalidateQueries({ queryKey: searchKeys.slotsOfLab(body.labSiteId) }),
-  });
-}
-
-/** Uploads the filled request form and the extra documents, then submits the booking that references them. */
+/** Submits the booking. The filled request forms and extra documents were uploaded as they were picked: the body refers to them by id. */
 export function useCreateBooking() {
   const queryClient = useQueryClient();
   return useMutation({
-    /** The files were uploaded as they were picked: the body refers to them by id. */
-    mutationFn: (input: { draft: CreateBookingBody; slotHoldId: string | null }) =>
-      callApi('bookingCreate', { body: toCreateBookingBody(input.draft, { slotHoldId: input.slotHoldId }) }),
+    mutationFn: (draft: CreateBookingBody) => callApi('bookingCreate', { body: toCreateBookingBody(draft) }),
     onSuccess: (created) => {
-      const booking: BookingDetail & { duplicateBatch?: unknown } = { ...created };
-      delete booking.duplicateBatch;
-      queryClient.setQueryData(bookingKeys.detail(created.id), booking);
+      queryClient.setQueryData(bookingKeys.detail(created.id), created);
       return queryClient.invalidateQueries({ queryKey: bookingKeys.lists });
     },
   });
-}
-
-/**
- * The buyer's other active booking with this lab for the same batch, if any: the form's
- * duplicate-batch warning. Looked up through the list's text search, then matched exactly.
- */
-export function useDuplicateBatch(labId: string, batchNo: string) {
-  const batch = batchNo.trim();
-  const list = useBookings({ view: 'active', q: batch, pageSize: 50 }, { enabled: batch.length >= 2 });
-  if (batch.length < 2 || !list.data) return null;
-  const wanted = batch.toLowerCase();
-  return list.data.items.find((item) => item.lab.id === labId && item.batchNo.trim().toLowerCase() === wanted) ?? null;
 }
 
 const COUNT_ONLY = { pageSize: 1 } as const;

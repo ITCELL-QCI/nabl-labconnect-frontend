@@ -4,7 +4,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { useCallback } from 'react';
 import type { UploadReportBody } from '@/contract';
 import { useBookingUpdate, useRefreshBooking } from '@/features/booking/hooks';
-import { uploadFile, useOpenLink } from '@/features/files/hooks';
+import { type OpenMode, uploadFile, useOpenLink } from '@/features/files/hooks';
 import { callApi } from '@/lib/api';
 import { sha256Hex } from '@/lib/sha256';
 
@@ -33,14 +33,14 @@ export function useAmendReport() {
   });
 }
 
-/** Opens a report PDF in a new tab through its short-lived link. */
+/** Views a report PDF in a new tab, or downloads it, through its short-lived link. */
 export function useOpenReport() {
-  const { open, openingKey } = useOpenLink();
+  const { open, isOpening } = useOpenLink();
   const openReport = useCallback(
-    (reportId: string) => open(reportId, () => callApi('reportDownload', { params: { id: reportId } })),
+    (reportId: string, mode: OpenMode = 'view') => open(reportId, () => callApi('reportDownload', { params: { id: reportId } }), mode),
     [open],
   );
-  return { open: openReport, openingId: openingKey };
+  return { open: openReport, isOpening };
 }
 
 export function useCreateShareLink() {

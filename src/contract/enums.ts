@@ -71,6 +71,19 @@ export type DispatchMode = (typeof DISPATCH_MODES)[number];
 export const COUNTER_STATUSES = ['pending', 'accepted', 'declined', 'expired'] as const;
 export type CounterStatus = (typeof COUNTER_STATUSES)[number];
 
+/**
+ * Where one sample of a booking stands:
+ * - `requested`: waiting for the lab's review
+ * - `accepted` / `rejected`: the lab's decision at review (a rejected sample is not paid for)
+ * - `deviation`: checked in with a deviation, waiting for the buyer's consent
+ * - `in_testing`: checked in, or the deviation consented to
+ * - `intake_rejected`: rejected at intake or its deviation declined; refunded in full
+ * - `released`: its report is released
+ * - `cancelled`: the booking ended before the sample was tested
+ */
+export const SAMPLE_STATUSES = ['requested', 'accepted', 'rejected', 'deviation', 'in_testing', 'intake_rejected', 'released', 'cancelled'] as const;
+export type SampleStatus = (typeof SAMPLE_STATUSES)[number];
+
 export const INTAKE_OUTCOMES = ['accepted', 'deviation', 'rejected'] as const;
 export type IntakeOutcome = (typeof INTAKE_OUTCOMES)[number];
 
@@ -186,10 +199,17 @@ export type InvoiceType = (typeof INVOICE_TYPES)[number];
 export const DISPUTE_STATUSES = ['open', 'closed'] as const;
 export type DisputeStatus = (typeof DISPUTE_STATUSES)[number];
 
+/**
+ * Why a buyer disputes a released report (proposal section 6.1). `wrong_sample_tested`
+ * was retired in favour of `wrong_test_performed`; `sample_details_incorrect` and
+ * `missing_test` are new. Existing `wrong_sample_tested` rows are migrated to
+ * `wrong_test_performed`.
+ */
 export const DISPUTE_REASONS = [
   'result_looks_wrong',
-  'wrong_sample_tested',
-  'report_details_incorrect',
+  'sample_details_incorrect',
+  'missing_test',
+  'wrong_test_performed',
   'other',
 ] as const;
 export type DisputeReason = (typeof DISPUTE_REASONS)[number];
@@ -200,8 +220,6 @@ export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
 export const OUTBOX_STATUSES = ['pending', 'done', 'failed'] as const;
 export type OutboxStatus = (typeof OUTBOX_STATUSES)[number];
 
-export const SLOT_LABELS = ['morning', 'afternoon'] as const;
-export type SlotLabel = (typeof SLOT_LABELS)[number];
 
 /** Keys stored in platform_settings. Rates are basis points (1800 = 18%). */
 export const SETTING_KEYS = [

@@ -1,4 +1,4 @@
-import { Table, Td, Th } from '@/components/ui';
+import { Chip, Table, Td, Th } from '@/components/ui';
 import { formatINR } from '@/lib/format';
 
 export interface BookingTestLine {
@@ -6,12 +6,14 @@ export interface BookingTestLine {
   parameter: string;
   product: string;
   method: string;
-  /** Per sample; null was "price on request". */
+  /** Price for the sample; null is "price on request". */
   unitPricePaise: number | null;
   tatDays: number;
+  /** As the lab declared it when the test was booked; absent counts as accredited. */
+  isAccredited?: boolean;
 }
 
-/** The booked tests with method, price per sample and turnaround. */
+/** The booked tests of a sample with method, price and turnaround. */
 export function BookingTestsTable({ lines }: { lines: readonly BookingTestLine[] }) {
   return (
     <Table>
@@ -19,7 +21,7 @@ export function BookingTestsTable({ lines }: { lines: readonly BookingTestLine[]
         <tr>
           <Th>Test</Th>
           <Th>Method</Th>
-          <Th num>Per sample</Th>
+          <Th num>Price</Th>
           <Th num>TAT</Th>
         </tr>
       </thead>
@@ -28,6 +30,12 @@ export function BookingTestsTable({ lines }: { lines: readonly BookingTestLine[]
           <tr key={line.id}>
             <Td>
               {line.parameter}
+              {line.isAccredited === false ? (
+                <>
+                  {' '}
+                  <Chip tone="warn">Non-accredited</Chip>
+                </>
+              ) : null}
               <div className="text-[13px] text-muted">{line.product}</div>
             </Td>
             <Td className="text-[13px]">{line.method}</Td>

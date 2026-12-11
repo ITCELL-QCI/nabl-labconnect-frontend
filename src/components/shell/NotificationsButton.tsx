@@ -43,6 +43,11 @@ export function NotificationsProvider({ feed, children }: { feed: NotificationsF
   return <NotificationsContext.Provider value={feed}>{children}</NotificationsContext.Provider>;
 }
 
+/** The notifications feed from the nearest provider, or `null` when there is none (e.g. the showcase). */
+export function useNotificationsFeed(): NotificationsFeed | null {
+  return useContext(NotificationsContext);
+}
+
 export interface NotificationsButtonProps {
   /** Fixed items, used when no provider is above (the component showcase). */
   notifications?: readonly NotificationItem[];

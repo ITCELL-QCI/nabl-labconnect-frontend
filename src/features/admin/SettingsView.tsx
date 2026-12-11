@@ -22,6 +22,7 @@ import {
   useToast,
 } from '@/components/ui';
 import { useOpenFile } from '@/features/files/hooks';
+import { OpenButtons } from '@/features/files/OpenButtons';
 import { applyApiError, errorMessage } from '@/lib/forms';
 import { useAdminSettings, useSaveSettings } from './hooks';
 import {
@@ -39,7 +40,7 @@ const ALL_FIELDS = [...RATE_FIELDS, ...TIMER_FIELDS, 'labApplicationTemplateFile
 function SettingsForm({ settings }: { settings: Settings }) {
   const { toast } = useToast();
   const save = useSaveSettings();
-  const { open: openFile, openingId } = useOpenFile();
+  const { open: openFile, isOpening } = useOpenFile();
   const [template, setTemplate] = useState<File | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
   const {
@@ -106,9 +107,13 @@ function SettingsForm({ settings }: { settings: Settings }) {
         <PanelHeader>
           <h2 className="flex-1">Lab application form</h2>
           {templateId ? (
-            <Button size="sm" disabled={openingId === templateId} onClick={() => void openFile(templateId)}>
-              {openingId === templateId ? 'Opening…' : 'Open current PDF'}
-            </Button>
+            <span className="inline-flex gap-2">
+              <OpenButtons
+                name="current application form"
+                onOpen={(mode) => void openFile(templateId, mode)}
+                busy={(mode) => isOpening(templateId, mode)}
+              />
+            </span>
           ) : null}
         </PanelHeader>
         <PanelBody>

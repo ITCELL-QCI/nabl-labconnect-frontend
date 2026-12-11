@@ -2,7 +2,7 @@
 
 import { useParams, usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import type { BookingDetail, Role } from '@/contract';
+import { INTAKE_CHECKS, type BookingDetail, type Report, type Role, type Sample } from '@/contract';
 import {
   BookingHeader,
   BookingTestsTable,
@@ -41,7 +41,8 @@ import {
 import { ReportsPanel } from '@/features/reports/ReportsPanel';
 import { isApiError } from '@/lib/api';
 import { errorMessage } from '@/lib/forms';
-import { formatBps, formatDate, formatDateTime, formatINR, timeLeft } from '@/lib/format';
+import { formatBps, formatDate, formatDateTime, formatINR, plural, timeLeft } from '@/lib/format';
+import { INTAKE_PROBLEM_LABEL } from '@/features/intake/forms';
 import { useSession } from '@/lib/session-context';
 import { useNow } from '@/lib/use-now';
 import { useBookingActionUi, type ActionTarget } from './ActionDialogs';
@@ -55,7 +56,10 @@ import {
   INTAKE_OUTCOME_LABEL,
   PAYMENT_METHOD_LABEL,
   REFUND_TRIGGER_LABEL,
-  slotText,
+  REJECT_REASON_LABEL,
+  SAMPLE_STATUS_META,
+  sampleTitle,
+  samplesText,
 } from './labels';
 import { isJourneyAction, nextAction, stageTimes, type NextButton } from './next-action';
 
@@ -97,7 +101,6 @@ function CounterPanel({ booking, role, now }: { booking: BookingDetail; role: Ro
             },
             counter.proposedQtyPerSample ? { label: 'Quantity per sample', value: counter.proposedQtyPerSample } : null,
             { label: 'Message', value: `“${counter.note}”` },
-            { label: 'Total with the changes', value: <b>{formatINR(counter.proposedPrice.totalPaise)}</b> },
             counter.status === 'pending' && {
               label: 'Reply by',
               value: `${formatDateTime(counter.respondBy)} (${timeLeft(counter.respondBy, now)})`,
@@ -110,24 +113,129 @@ function CounterPanel({ booking, role, now }: { booking: BookingDetail; role: Ro
   );
 }
 
-function SamplePanel({ booking, role }: { booking: BookingDetail; role: Role }) {
-  const { dispatch, intake } = booking;
-  const labIds = booking.samples.map((sample) => sample.labSampleId).filter(Boolean);
+const SAMPLE_REPORT_STATUS: Record<Report['status'], string> = {
+  draft: 'draft, not released yet',
+  released: 'released',
+  superseded: 'superseded',
+};
+
+/** One sample: what it is, where it stands, its tests and price, its request form, intake and report. */
+function SampleBlock({ booking, sample, role }: { booking: BookingDetail; sample: Sample; role: Role }) {
+  const lines = booking.lines.filter((line) => line.sampleId === sample.id);
+  const status = SAMPLE_STATUS_META[sample.status];
+  const report =
+    booking.reports.find((r) => r.sampleId === sample.id && r.status === 'released') ??
+    booking.reports.find((r) => r.sampleId === sample.id && r.status === 'draft') ??
+    null;
+  const form = sample.requestForm;
+  const failed = sample.intake?.checklist
+    ? INTAKE_CHECKS.filter((check) => sample.intake?.checklist?.[check] === false).map((check) => INTAKE_PROBLEM_LABEL[check])
+    : [];
+  return (
+    <section className="border-b border-line last:border-b-0">
+      <div className="flex flex-wrap items-center gap-2 px-[18px] pt-[14px]">
+        <h3 className="flex-1 text-[15px] font-semibold">
+          {sample.sampleRef} · {sampleTitle(sample)}
+        </h3>
+        <Chip tone={status.tone}>{status.label}</Chip>
+      </div>
+      <div className="px-[18px] pb-2">
+        <KeyValue
+          small
+          className="mt-2 mb-0"
+          items={[
+            sample.quantity ? { label: 'Quantity', value: sample.quantity } : null,
+            sample.status === 'rejected' && sample.rejectReason
+              ? {
+                  label: 'Not accepted',
+                  value: `${REJECT_REASON_LABEL[sample.rejectReason]}${sample.rejectNote ? `: ${sample.rejectNote}` : ''}`,
+                }
+              : null,
+            sample.status !== 'rejected' && {
+              label: 'Price',
+              value: (
+                <>
+                  {formatINR(sample.testsPaise)} tests · {formatINR(sample.totalPaise)} with GST and fee
+                  {role !== 'buyer' && sample.labNetPaise !== undefined ? (
+                    <span className="text-muted"> · lab payout {formatINR(sample.labNetPaise)}</span>
+                  ) : null}
+                </>
+              ),
+            },
+            sample.labSampleId ? { label: 'Lab Sample ID', value: sample.labSampleId } : null,
+            sample.intake && {
+              label: 'Intake',
+              value: (
+                <>
+                  {INTAKE_OUTCOME_LABEL[sample.intake.outcome]}
+                  {failed.length ? `: ${failed.join('; ')}` : ''}
+                  {sample.intake.note ? (
+                    <>
+                      <br />
+                      <span className="text-muted">{sample.intake.note}</span>
+                    </>
+                  ) : null}
+                </>
+              ),
+            },
+            report && {
+              label: 'Report',
+              value: `ULR ${report.ulr}${report.reportNumber ? `, report no. ${report.reportNumber}` : ''}, version ${report.version}, ${SAMPLE_REPORT_STATUS[report.status]}`,
+            },
+          ]}
+        />
+      </div>
+      <BookingTestsTable lines={lines} />
+      {form && (form.responses || form.files.length) ? (
+        <div className="grid gap-2 px-[18px] py-3">
+          <h4 className="text-[14px] font-semibold">Request form · {form.material}</h4>
+          {form.responses ? (
+            <KeyValue
+              small
+              className="my-0"
+              items={form.responses.map((response) => ({
+                label: response.label,
+                value: responseText(response) ?? <span className="text-muted">Not answered</span>,
+              }))}
+            />
+          ) : null}
+          {form.files.map((file) => (
+            <FileRow key={file.id} file={file} label="Filled request form" />
+          ))}
+        </div>
+      ) : null}
+    </section>
+  );
+}
+
+function SamplesPanel({ booking, role }: { booking: BookingDetail; role: Role }) {
   return (
     <Panel>
       <PanelHeader>
-        <h2>Sample</h2>
+        <h2>{booking.samples.length === 1 ? 'Sample' : `Samples (${booking.samples.length})`}</h2>
+      </PanelHeader>
+      {booking.samples.map((sample) => (
+        <SampleBlock key={sample.id} booking={booking} sample={sample} role={role} />
+      ))}
+    </Panel>
+  );
+}
+
+/** What is common to every sample: how and when they reach the lab, and who checked them in. */
+function DeliveryPanel({ booking, role }: { booking: BookingDetail; role: Role }) {
+  const { dispatch, intake } = booking;
+  return (
+    <Panel>
+      <PanelHeader>
+        <h2>Delivery</h2>
       </PanelHeader>
       <PanelBody>
         <KeyValue
           className="my-0"
           items={[
-            { label: 'Item', value: `${booking.itemName}${booking.grade ? `, ${booking.grade}` : ''}` },
-            { label: 'Batch', value: booking.batchNo },
-            { label: 'Samples', value: `${booking.sampleCount} × ${booking.qtyPerSample ?? 'as per method'}` },
             { label: 'Hazard class', value: HAZARD_LABEL[booking.hazardClass] },
             { label: 'Sent by', value: DISPATCH_MODE_LABEL[booking.dispatchMode] },
-            { label: 'Expected at lab', value: `${formatDate(booking.requestedDate)}, ${slotText(booking.slot)}` },
+            { label: 'Expected at lab', value: formatDate(booking.requestedDate) },
             {
               label: 'Deliver to',
               value: (
@@ -160,13 +268,7 @@ function SamplePanel({ booking, role }: { booking: BookingDetail; role: Role }) 
               label: 'Intake',
               value: (
                 <>
-                  {INTAKE_OUTCOME_LABEL[intake.outcome]} by {intake.checkedByName}, {formatDateTime(intake.checkedAt)}
-                  {labIds.length ? (
-                    <>
-                      <br />
-                      Lab Sample ID: {labIds.join(', ')}
-                    </>
-                  ) : null}
+                  Checked in by {intake.checkedByName}, {formatDateTime(intake.checkedAt)}
                   {intake.note ? (
                     <>
                       <br />
@@ -186,7 +288,7 @@ function SamplePanel({ booking, role }: { booking: BookingDetail; role: Role }) 
 
 function PaymentPanel({ booking, role }: { booking: BookingDetail; role: Role }) {
   const { price, payment, refund } = booking;
-  const unpriced = booking.lines.some((line) => line.unitPricePaise === null) && !booking.counter;
+  const unpriced = booking.status === 'REQUESTED' && booking.lines.some((line) => line.unitPricePaise === null);
   return (
     <Panel>
       <PanelHeader>
@@ -197,7 +299,6 @@ function PaymentPanel({ booking, role }: { booking: BookingDetail; role: Role })
         <PriceBreakdown
           className="my-0"
           testsPaise={price.testsPaise}
-          priceAdjustmentPaise={price.priceAdjustmentPaise}
           gstPaise={price.gstPaise}
           platformFeePaise={price.platformFeePaise}
           platformFeeGstPaise={price.platformFeeGstPaise}
@@ -211,17 +312,18 @@ function PaymentPanel({ booking, role }: { booking: BookingDetail; role: Role })
             ? ` · commission ${formatBps(price.commissionRateBps)} (${formatINR(price.commissionPaise)})`
             : ''}
           . Rates are fixed for this booking.
+          {price.sampleCount !== booking.samples.length ? ` Covers ${plural(price.sampleCount, 'accepted sample')}.` : ''}
         </p>
         {unpriced ? (
           <p className="mt-[10px] text-[13px] text-warn">
-            A “price on request” test is not in this total yet. The lab sets its price with a proposal.
+            A “price on request” test is not in this total yet. The lab sets its price when it accepts.
           </p>
         ) : null}
         {payment ? (
           <p className="mt-[10px] text-[13px] text-muted">
             Paid {formatDateTime(payment.paidAt)}
             {payment.method ? ` by ${PAYMENT_METHOD_LABEL[payment.method]}` : ''}
-            {payment.gatewayRef ? ` · ${payment.gatewayRef}` : ''}. Held until the report is released.
+            {payment.gatewayRef ? ` · ${payment.gatewayRef}` : ''}. Held until the reports are released.
           </p>
         ) : null}
         {refund ? (
@@ -240,42 +342,9 @@ function PaymentPanel({ booking, role }: { booking: BookingDetail; role: Role })
   );
 }
 
-/**
- * The request form the buyer sent for each material: the answers to the lab's online form, as asked
- * when they booked, or the filled PDF. Shown when at least one was answered online.
- */
-function RequestFormsPanel({ forms }: { forms: BookingDetail['requestForms'] }) {
-  const several = forms.length > 1;
-  return (
-    <Panel>
-      <PanelHeader>
-        <h2>{several ? 'Request forms' : 'Request form'}</h2>
-      </PanelHeader>
-      <PanelBody className="grid gap-[18px]">
-        {forms.map((form) => (
-          <section key={form.material} className="grid gap-2">
-            {several ? <h3 className="text-[15px] font-semibold">{form.material}</h3> : null}
-            {form.responses ? (
-              <KeyValue
-                className="my-0"
-                items={form.responses.map((response) => ({
-                  label: response.label,
-                  value: responseText(response) ?? <span className="text-muted">Not answered</span>,
-                }))}
-              />
-            ) : form.file ? (
-              <FileRow file={form.file} label="Filled request form" />
-            ) : null}
-          </section>
-        ))}
-      </PanelBody>
-    </Panel>
-  );
-}
-
 function FilesPanel({ booking }: { booking: BookingDetail }) {
   const photos = booking.intake?.photos ?? [];
-  const filled = booking.requestForms.flatMap((form) => (form.file ? [{ file: form.file, material: form.material }] : []));
+  const filled = booking.samples.flatMap((sample) => (sample.requestForm?.files ?? []).map((file) => ({ file, sample })));
   const count = filled.length + booking.documents.length + photos.length;
   return (
     <Panel>
@@ -286,11 +355,11 @@ function FilesPanel({ booking }: { booking: BookingDetail }) {
         <EmptyState title="No files attached" className="py-6" />
       ) : (
         <PanelBody className="grid gap-2">
-          {filled.map(({ file, material }) => (
+          {filled.map(({ file, sample }) => (
             <FileRow
               key={file.id}
               file={file}
-              label={booking.requestForms.length > 1 ? `Filled request form · ${material}` : 'Filled request form'}
+              label={booking.samples.length > 1 ? `Filled request form · ${sample.name}` : 'Filled request form'}
             />
           ))}
           {booking.documents.map((file) => (
@@ -377,7 +446,7 @@ function Detail({ booking, role, notice }: { booking: BookingDetail; role: Role;
         <Icon name="back" size={16} /> Back
       </ButtonLink>
       <BookingHeader code={booking.code} status={booking.status} viewer={role} flags={booking.flags.map((flag) => FLAG_LABEL[flag])}>
-        {booking.itemName} · batch {booking.batchNo} · {booking.buyer.orgName} → {booking.lab.name}
+        {samplesText(booking.samples.map((sample) => sample.name))} · {booking.buyer.orgName} → {booking.lab.name}
       </BookingHeader>
 
       <Panel className="mt-4">
@@ -409,12 +478,7 @@ function Detail({ booking, role, notice }: { booking: BookingDetail; role: Role;
 
       <TwoColumn>
         <div>
-          <Panel>
-            <PanelHeader>
-              <h2>Tests</h2>
-            </PanelHeader>
-            <BookingTestsTable lines={booking.lines} />
-          </Panel>
+          <SamplesPanel booking={booking} role={role} />
           {booking.reports.length || REPORT_STAGE.includes(booking.status) ? (
             <ReportsPanel
               booking={booking}
@@ -423,8 +487,7 @@ function Detail({ booking, role, notice }: { booking: BookingDetail; role: Role;
               onShare={role === 'buyer' && booking.allowedActions.includes('create_share_link') ? journey.openShare : undefined}
             />
           ) : null}
-          <SamplePanel booking={booking} role={role} />
-          {booking.requestForms.some((form) => form.responses) ? <RequestFormsPanel forms={booking.requestForms} /> : null}
+          <DeliveryPanel booking={booking} role={role} />
           <FilesPanel booking={booking} />
         </div>
         <div>

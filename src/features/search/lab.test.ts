@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { PublicTest } from '@/contract';
-import { bookHref, labBanner, labHref, parseTestIds, selectedTests, summariseSelection } from './lab';
+import { bookHref, groupByProduct, labBanner, labHref, parseTestIds, selectedTests, summariseSelection } from './lab';
 
 const TODAY = '2026-12-01';
 const lab = { accreditationStatus: 'active', acceptingBookings: true, bookable: true, validTo: '2027-08-14' } as const;
@@ -17,6 +17,7 @@ function test(id: string, pricePaise: number | null): PublicTest {
     tatDays: 3,
     minQty: null,
     sampleConditions: null,
+    isAccredited: true,
   };
 }
 
@@ -34,6 +35,16 @@ describe('lab page banner', () => {
   it('covers withdrawn accreditation and an expired certificate', () => {
     expect(labBanner({ ...lab, accreditationStatus: 'withdrawn', bookable: false }, TODAY)?.tone).toBe('bad');
     expect(labBanner({ ...lab, validTo: '2026-11-30', bookable: false }, TODAY)?.text).toContain('expired on 30 Nov 2026');
+  });
+
+  it('shows an accreditation extension instead of expired while the extension is current (NABL §2)', () => {
+    const expired = { ...lab, validTo: '2026-11-30' };
+    const banner = labBanner({ ...expired, extensionValidTo: '2027-02-28' }, TODAY);
+    expect(banner).toMatchObject({ tone: 'info', title: 'Operating under an accreditation extension.' });
+    expect(banner?.text).toContain('30 Nov 2026');
+    expect(banner?.text).toContain('28 Feb 2027');
+    // An extension that has itself passed falls back to the expired banner.
+    expect(labBanner({ ...expired, bookable: false, extensionValidTo: '2026-11-30' }, TODAY)?.tone).toBe('bad');
   });
 
   it('says so when the lab paused new requests', () => {
@@ -75,5 +86,20 @@ describe('test selection', () => {
     expect(bookHref('lab-1', ['a', 'c'])).toBe('/labs/lab-1/book?tests=a,c');
     expect(labHref('lab-1', ['a'])).toBe('/labs/lab-1?tests=a');
     expect(labHref('lab-1')).toBe('/labs/lab-1');
+  });
+});
+
+describe('tests by product', () => {
+  it('keeps the order in which products and tests first appear', () => {
+    const tests = [
+      { id: 'a', product: 'Cement' },
+      { id: 'b', product: 'Reinforcement - Steel' },
+      { id: 'c', product: 'Cement' },
+    ];
+    expect(groupByProduct(tests)).toEqual([
+      ['Cement', [tests[0], tests[2]]],
+      ['Reinforcement - Steel', [tests[1]]],
+    ]);
+    expect(groupByProduct([])).toEqual([]);
   });
 });

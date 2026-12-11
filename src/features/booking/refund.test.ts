@@ -3,7 +3,6 @@ import { DEFAULT_SETTINGS } from '@/contract';
 import {
   DEFAULT_REFUND_RATES,
   cancelRefundPreview,
-  intakeRejectionPreview,
   refundRatesOf,
   refundSentence,
 } from './refund';
@@ -38,22 +37,11 @@ describe('cancel refund preview', () => {
   it('uses the rates stored on the booking over the live ones', () => {
     const stored = { ...paid, price: { totalPaise: 100000, cancellationFeeRateBps: 2000, intakeHandlingFeeRateBps: 300 } };
     expect(cancelRefundPreview(stored, 'buyer', rates)).toMatchObject({ feeWithheldPaise: 20000, feeRateBps: 2000 });
-    expect(intakeRejectionPreview(stored, rates)).toMatchObject({ feeWithheldPaise: 3000, feeRateBps: 300 });
   });
 
   it('is null when nothing was paid or the role may not cancel', () => {
     expect(cancelRefundPreview({ ...paid, status: 'ACCEPTED', payment: null }, 'buyer', rates)).toBeNull();
     expect(cancelRefundPreview({ ...paid, status: 'SHIPPED' }, 'buyer', rates)).toBeNull();
-  });
-});
-
-describe('intake rejection preview', () => {
-  it('keeps the intake handling fee', () => {
-    expect(intakeRejectionPreview({ price: { totalPaise: 100000 } }, rates)).toMatchObject({
-      trigger: 'intake_rejected',
-      refundPaise: 95000,
-      feeWithheldPaise: 5000,
-    });
   });
 });
 
@@ -75,9 +63,6 @@ describe('refund sentence', () => {
     );
     expect(refundSentence(cancelRefundPreview(paid, 'lab', rates)!, 'lab')).toBe(
       'The buyer gets a full refund of ₹7,474.71.',
-    );
-    expect(refundSentence(intakeRejectionPreview({ price: { totalPaise: 100000 } }, rates), 'buyer')).toBe(
-      'You get ₹950 back: the ₹1,000 you paid less the 5% intake handling fee (₹50).',
     );
   });
 });

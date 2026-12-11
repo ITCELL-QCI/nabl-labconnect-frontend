@@ -10,8 +10,8 @@ export interface BookingRowProps {
   href: string;
   /** Booking code, e.g. LS-24801. */
   code: string;
-  item: string;
-  batch: string;
+  /** The samples in a few words, e.g. "TMT bars, 16 mm + 1 more". */
+  samples: string;
   sampleCount: number;
   /** Short test names. */
   tests: readonly string[];
@@ -32,8 +32,7 @@ export interface BookingRowProps {
 export function BookingRow({
   href,
   code,
-  item,
-  batch,
+  samples,
   sampleCount,
   tests,
   parties,
@@ -51,10 +50,10 @@ export function BookingRow({
     >
       <div>
         <div className="font-semibold">
-          {code} <span className="font-normal text-muted">· {item}</span>
+          {code} <span className="font-normal text-muted">· {samples}</span>
         </div>
         <div className="text-[13px] text-muted">
-          Batch {batch} · {plural(sampleCount, 'sample')} · {tests.join(', ')}
+          {plural(sampleCount, 'sample')} · {tests.join(', ')}
         </div>
       </div>
       <div className="text-[13px] text-muted">

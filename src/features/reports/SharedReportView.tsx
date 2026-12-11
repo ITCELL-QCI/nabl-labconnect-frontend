@@ -62,24 +62,25 @@ export function SharedReportView() {
             className="my-0"
             items={[
               { label: 'ULR', value: report.ulr },
+              ...(report.reportNumber ? [{ label: 'Report number', value: report.reportNumber }] : []),
               { label: 'Issued by', value: `${report.lab.name}, ${report.lab.city} (NABL ${report.lab.nablCertNo})` },
               { label: 'Issued on', value: formatDate(report.releasedAt) },
               { label: 'Version', value: `${report.version} of ${report.currentVersion}` },
               {
                 label: 'Sample',
-                value: `${report.sample.itemName}, batch ${report.sample.batchNo}${report.sample.sampleRef ? ` (sample ${report.sample.sampleRef})` : ''}`,
+                value: `${report.sample.grade ? `${report.sample.name}, ${report.sample.grade}` : report.sample.name}${report.sample.sampleRef ? ` (sample ${report.sample.sampleRef})` : ''}`,
               },
               { label: 'Document hash', value: <span className="text-[13px] break-all">{report.sha256}</span> },
               { label: 'Link valid until', value: formatDateTime(report.linkExpiresAt) },
             ]}
           />
           <div className="mt-4 flex flex-wrap gap-2">
-            <a
-              href={report.download.url}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={buttonClasses('primary')}
-            >
+            {report.download.viewUrl ? (
+              <a href={report.download.viewUrl} target="_blank" rel="noopener noreferrer" className={buttonClasses('primary')}>
+                <Icon name="doc" size={16} /> View PDF
+              </a>
+            ) : null}
+            <a href={report.download.url} className={buttonClasses(report.download.viewUrl ? 'default' : 'primary')}>
               <Icon name="download" size={16} /> Download PDF
             </a>
             <ButtonLink href={`/verify?ulr=${encodeURIComponent(report.ulr)}`}>

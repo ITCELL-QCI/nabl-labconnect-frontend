@@ -6,6 +6,7 @@ import type { BookingDetail, Report, ReportStatus, ShareLink, UploadReportBody }
 import {
   Banner,
   Button,
+  Checkbox,
   Chip,
   ErrorState,
   Field,
@@ -22,10 +23,11 @@ import {
   type ChipTone,
 } from '@/components/ui';
 import { useBooking, useBookingAction } from '@/features/booking/hooks';
+import { SAMPLE_STATUS_META, samplesText, sampleTitle } from '@/features/booking/labels';
 import { applyApiError, applyApiErrorWithCodes, errorMessage } from '@/lib/forms';
-import { formatDate, formatDateTime, formatFileSize } from '@/lib/format';
+import { formatDate, formatDateTime, formatFileSize, plural } from '@/lib/format';
 import { useNow } from '@/lib/use-now';
-import { canRelease, coverageLabel, currentReleased, reportCoverage } from './coverage';
+import { canRelease, coverageLabel, currentReleased, releasesBooking, reportCoverage, reportSampleLabel } from './coverage';
 import {
   AMEND_REPORT_FIELDS,
   REPORT_ERROR_FIELDS,
@@ -39,6 +41,7 @@ import {
   type AmendReportFormValues,
   type UploadReportFormValues,
 } from './forms';
+import { OpenButtons } from '@/features/files/OpenButtons';
 import { useAmendReport, useCreateShareLink, useOpenReport, useRevokeShareLink, useUploadReport } from './hooks';
 
 export const REPORT_STATUS_CHIP: Record<ReportStatus, { label: string; tone: ChipTone }> = {
@@ -49,34 +52,69 @@ export const REPORT_STATUS_CHIP: Record<ReportStatus, { label: string; tone: Chi
 
 /* ---------- upload and release (lab, in testing) ---------- */
 
-function CoverageList({ booking }: { booking: BookingDetail }) {
-  const { open, openingId } = useOpenReport();
+/**
+ * Every sample with where it stands and its report. A sample whose draft is ready has a box to
+ * choose it for release.
+ */
+function SampleReportList({
+  booking,
+  chosen,
+  onToggle,
+}: {
+  booking: BookingDetail;
+  chosen: ReadonlySet<string>;
+  onToggle?: (sampleId: string) => void;
+}) {
+  const { open, isOpening } = useOpenReport();
   const coverage = reportCoverage(booking.samples, booking.reports);
+  const releasable = new Set(coverage.releasable.map((sample) => sample.id));
   return (
     <div className="mb-4 grid gap-2">
-      {coverage.bySample.map(({ sample, report }) => (
-        <div
-          key={sample.id}
-          className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[10px] border border-line px-[14px] py-[10px] text-[14px]"
-        >
-          <span className="min-w-0 flex-1 basis-[180px]">
-            <b>{sample.sampleRef}</b>
-            {sample.labSampleId ? <span className="text-muted"> · Lab Sample ID {sample.labSampleId}</span> : null}
-          </span>
-          {report ? (
-            <>
-              <Chip tone="good">
-                <Icon name="check" size={14} /> {report.sampleId === null ? 'Whole-booking PDF' : 'Own PDF'} · {report.ulr}
-              </Chip>
-              <Button size="sm" variant="link" disabled={openingId === report.id} onClick={() => open(report.id)}>
-                {openingId === report.id ? 'Opening…' : 'View'}
-              </Button>
-            </>
-          ) : (
-            <Chip tone="warn">No report yet</Chip>
-          )}
-        </div>
-      ))}
+      {coverage.bySample.map(({ sample, report }) => {
+        const status = SAMPLE_STATUS_META[sample.status];
+        const title = (
+          <>
+            <b>{sampleTitle(sample)}</b>
+            <span className="text-muted">
+              {' '}
+              · {sample.sampleRef}
+              {sample.labSampleId ? ` · Lab Sample ID ${sample.labSampleId}` : ''}
+            </span>
+          </>
+        );
+        return (
+          <div
+            key={sample.id}
+            className="flex flex-wrap items-center gap-x-3 gap-y-1 rounded-[10px] border border-line px-[14px] py-[10px] text-[14px]"
+          >
+            <span className="min-w-0 flex-1 basis-[220px]">
+              {onToggle && releasable.has(sample.id) ? (
+                <Checkbox checked={chosen.has(sample.id)} onChange={() => onToggle(sample.id)}>
+                  {title}
+                </Checkbox>
+              ) : (
+                title
+              )}
+            </span>
+            <Chip tone={status.tone}>{status.label}</Chip>
+            {report ? (
+              <>
+                <Chip tone={report.status === 'released' ? 'good' : 'info'}>
+                  {report.status === 'released' ? <Icon name="check" size={14} /> : null}{' '}
+                  {report.status === 'released' ? 'Released' : 'Draft'} · {report.ulr}
+                </Chip>
+                <OpenButtons
+                  name={`report ${report.ulr}`}
+                  onOpen={(mode) => void open(report.id, mode)}
+                  busy={(mode) => isOpening(report.id, mode)}
+                />
+              </>
+            ) : sample.status === 'in_testing' ? (
+              <Chip tone="warn">No report yet</Chip>
+            ) : null}
+          </div>
+        );
+      })}
     </div>
   );
 }
@@ -85,6 +123,9 @@ function UploadForm({ booking }: { booking: BookingDetail }) {
   const { toast } = useToast();
   const upload = useUploadReport();
   const [formError, setFormError] = useState<string | null>(null);
+  const testing = [...booking.samples].filter((sample) => sample.status === 'in_testing').sort((a, b) => a.seq - b.seq);
+  const coverage = reportCoverage(booking.samples, booking.reports);
+  const firstSample = (coverage.uncovered[0] ?? testing[0])?.id ?? '';
   const {
     register,
     handleSubmit,
@@ -95,7 +136,7 @@ function UploadForm({ booking }: { booking: BookingDetail }) {
     formState: { errors },
   } = useForm<UploadReportFormValues, unknown, Omit<UploadReportBody, 'fileId'>>({
     resolver: uploadReportResolver,
-    defaultValues: UPLOAD_REPORT_DEFAULTS,
+    defaultValues: { ...UPLOAD_REPORT_DEFAULTS, sampleId: firstSample },
   });
 
   const submit = handleSubmit((body) => {
@@ -104,43 +145,48 @@ function UploadForm({ booking }: { booking: BookingDetail }) {
       { id: booking.id, body, file: getValues('file') as File },
       {
         onSuccess: (updated) => {
-          const left = updated.uncoveredSampleIds?.length ?? reportCoverage(updated.samples, updated.reports).uncovered.length;
-          toast(left ? `Draft saved. ${left} sample${left === 1 ? '' : 's'} still need a report.` : 'Draft saved. Every sample is covered: release when ready.');
-          reset({ ...UPLOAD_REPORT_DEFAULTS, confirmedCode: body.confirmedCode, confirmedBatchNo: body.confirmedBatchNo });
+          const next = reportCoverage(updated.samples, updated.reports);
+          const left = updated.uncoveredSampleIds?.length ?? next.uncovered.length;
+          toast(left ? `Draft saved. ${plural(left, 'sample')} still ${left === 1 ? 'needs' : 'need'} a report.` : 'Draft saved. Release it when ready.');
+          reset({
+            ...UPLOAD_REPORT_DEFAULTS,
+            confirmedCode: body.confirmedCode,
+            sampleId: next.uncovered[0]?.id ?? body.sampleId,
+          });
         },
         onError: (error) => setFormError(applyApiErrorWithCodes(error, setError, UPLOAD_REPORT_FIELDS, REPORT_ERROR_FIELDS)),
       },
     );
   });
 
+  if (testing.length === 0) return <Banner tone="info">No sample is being tested, so no report can be added.</Banner>;
+
   return (
     <form onSubmit={submit} noValidate className="rounded-[10px] border border-line bg-surface-2 p-[14px]">
-      <h3 className="mb-2">{reportCoverage(booking.samples, booking.reports).complete ? 'Replace a report PDF' : 'Add a report PDF'}</h3>
+      <h3 className="mb-2">Add a sample’s report</h3>
       <p className="mb-3 text-[13px] text-muted">
-        Confirm the booking ID and batch from your worksheet so the report lands on the right sample.
+        One PDF per sample, each with its own ULR. Uploading again for a sample replaces its draft. Confirm the booking ID
+        from your worksheet so the report lands on the right booking.
       </p>
       <FieldGrid>
+        <Field label="Sample" error={errors.sampleId?.message}>
+          <Select {...register('sampleId')}>
+            {testing.map((sample) => (
+              <option key={sample.id} value={sample.id}>
+                {sample.sampleRef} · {sampleTitle(sample)}
+                {sample.labSampleId ? ` (${sample.labSampleId})` : ''}
+              </option>
+            ))}
+          </Select>
+        </Field>
         <Field label="Booking ID" error={errors.confirmedCode?.message}>
           <Input placeholder="LS-…" autoComplete="off" {...register('confirmedCode')} />
         </Field>
-        <Field label="Batch" error={errors.confirmedBatchNo?.message}>
-          <Input autoComplete="off" {...register('confirmedBatchNo')} />
-        </Field>
-        <Field label="This PDF covers" error={errors.sampleId?.message}>
-          <Select {...register('sampleId')}>
-            <option value="all">All samples ({booking.samples.length})</option>
-            {[...booking.samples]
-              .sort((a, b) => a.seq - b.seq)
-              .map((sample) => (
-                <option key={sample.id} value={sample.id}>
-                  {sample.sampleRef}
-                  {sample.labSampleId ? ` (${sample.labSampleId})` : ''} only
-                </option>
-              ))}
-          </Select>
-        </Field>
         <Field label="ULR printed on the report" error={errors.ulr?.message}>
           <Input placeholder="TC778126000041F" autoComplete="off" {...register('ulr')} />
+        </Field>
+        <Field label="Report number" hint="Your own report number, shown beside the ULR." error={errors.reportNumber?.message}>
+          <Input placeholder="LAB/2026/0041" autoComplete="off" {...register('reportNumber')} />
         </Field>
         <Field label="Signed report PDF" className="col-span-full" error={errors.file?.message}>
           <Controller
@@ -161,22 +207,36 @@ function UploadForm({ booking }: { booking: BookingDetail }) {
 }
 
 /**
- * The lab's "Upload report": which samples are covered, a form to add a PDF (whole booking or one
- * sample) with its ULR, and "Release to buyer" once every sample is covered.
+ * The lab's "Upload report": every sample with its report, a form to add one sample's PDF with its
+ * ULR, and "Release" for the chosen samples whose drafts are ready. The booking is released with
+ * the last sample.
  */
 export function ReportWorkDialog({ bookingId, code, onClose }: { bookingId: string; code: string; onClose: () => void }) {
   const { toast } = useToast();
   const booking = useBooking(bookingId);
   const release = useBookingAction();
+  // The samples the lab unticked; every ready sample is chosen unless unticked.
+  const [unticked, setUnticked] = useState<ReadonlySet<string>>(new Set());
   const data = booking.data;
   const ready = data ? canRelease(data) : false;
+  const releasable = data ? reportCoverage(data.samples, data.reports).releasable : [];
+  const chosenIds = releasable.filter((sample) => !unticked.has(sample.id)).map((sample) => sample.id);
+  const chosen = new Set(chosenIds);
+  const last = data ? releasesBooking(data, chosenIds) : false;
+  const toggle = (sampleId: string) =>
+    setUnticked((current) => {
+      const next = new Set(current);
+      if (next.has(sampleId)) next.delete(sampleId);
+      else next.add(sampleId);
+      return next;
+    });
 
   return (
     <Modal
       open
       wide
       onClose={onClose}
-      title={`Upload report · ${code}`}
+      title={`Reports · ${code}`}
       footer={
         <>
           <Button onClick={onClose} disabled={release.isPending}>
@@ -184,23 +244,31 @@ export function ReportWorkDialog({ bookingId, code, onClose }: { bookingId: stri
           </Button>
           <Button
             variant="primary"
-            disabled={!ready || release.isPending}
-            title={ready ? undefined : 'Every sample needs a report first'}
+            disabled={!ready || chosenIds.length === 0 || release.isPending}
+            title={ready ? undefined : 'Upload a sample’s report first'}
             onClick={() =>
               release.mutate(
-                { type: 'release', id: bookingId },
+                { type: 'release', id: bookingId, body: { sampleIds: chosenIds } },
                 {
                   onSuccess: (released) => {
-                    const ulrs = [...new Set(currentReleased(released.reports).map((report) => report.ulr))];
-                    toast(`Released${ulrs.length ? ` with ULR ${ulrs.join(', ')}` : ''}. The buyer can see the report.`);
-                    onClose();
+                    toast(
+                      released.status === 'RELEASED'
+                        ? 'Released. The buyer can see every report.'
+                        : `Released ${plural(chosenIds.length, 'sample')}. The buyer can see ${chosenIds.length === 1 ? 'its report' : 'their reports'}.`,
+                    );
+                    setUnticked(new Set());
+                    if (released.status === 'RELEASED') onClose();
                   },
                   onError: (error) => toast(errorMessage(error), { tone: 'bad' }),
                 },
               )
             }
           >
-            {release.isPending ? 'Releasing…' : 'Release to buyer'}
+            {release.isPending
+              ? 'Releasing…'
+              : chosenIds.length > 0
+                ? `Release ${plural(chosenIds.length, 'sample')}`
+                : 'Release to buyer'}
           </Button>
         </>
       }
@@ -214,20 +282,23 @@ export function ReportWorkDialog({ bookingId, code, onClose }: { bookingId: stri
       ) : (
         <>
           <p className="mb-3 text-[13px] text-muted">
-            {data!.itemName} · batch {data!.batchNo}
-            {data!.deadlines.reportDueDate ? ` · due ${formatDate(data!.deadlines.reportDueDate)}` : ''}. Upload one PDF for the
-            whole booking, or one per sample. Nothing is shown to the buyer until you release.
+            {samplesText(data!.samples.map((sample) => sample.name))}
+            {data!.deadlines.reportDueDate ? ` · due ${formatDate(data!.deadlines.reportDueDate)}` : ''}. Upload one PDF per
+            sample. Nothing is shown to the buyer until you release it.
           </p>
-          <CoverageList booking={data!} />
+          <SampleReportList booking={data!} chosen={chosen} onToggle={ready ? toggle : undefined} />
           {data!.allowedActions.includes('upload_report') ? (
-            <UploadForm booking={data!} />
+            <UploadForm key={data!.reports.length} booking={data!} />
           ) : (
             <Banner tone="info">This booking is not in testing, so no report can be added.</Banner>
           )}
-          {ready ? (
+          {ready && chosenIds.length > 0 ? (
             <p className="mt-3 text-[13px]">
-              Every sample is covered. Releasing shows the report to the buyer, makes the ULR verifiable and makes your share
-              of the payment available.
+              Releasing shows the chosen reports to the buyer, makes their ULRs verifiable and makes your share for those
+              samples available.{' '}
+              {last
+                ? 'No sample is left in testing after this, so the booking is released.'
+                : 'The booking is released with its last sample.'}
             </p>
           ) : null}
         </>
@@ -239,7 +310,7 @@ export function ReportWorkDialog({ bookingId, code, onClose }: { bookingId: stri
 /* ---------- amendment ---------- */
 
 /** "Issue amendment": a corrected PDF under the same ULR; the current version becomes superseded. */
-export function AmendReportDialog({ booking, onClose }: { booking: Pick<BookingDetail, 'id' | 'code' | 'reports'>; onClose: () => void }) {
+export function AmendReportDialog({ booking, onClose }: { booking: Pick<BookingDetail, 'id' | 'code' | 'reports' | 'samples'>; onClose: () => void }) {
   const { toast } = useToast();
   const amend = useAmendReport();
   const current = currentReleased(booking.reports);
@@ -300,7 +371,7 @@ export function AmendReportDialog({ booking, onClose }: { booking: Pick<BookingD
             <Select {...register('reportId')} disabled={current.length === 1}>
               {current.map((report) => (
                 <option key={report.id} value={report.id}>
-                  {report.ulr} · version {report.version} · {coverageLabel(report)}
+                  {report.ulr} · version {report.version} · {reportSampleLabel(report, booking.samples)}
                 </option>
               ))}
             </Select>

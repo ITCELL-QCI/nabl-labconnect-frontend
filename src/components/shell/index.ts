@@ -1,6 +1,7 @@
 export * from './AppShell';
 export * from './Brand';
 export * from './NavBadges';
+export * from './NotificationBanner';
 export * from './NotificationsButton';
 export * from './SideNav';
 export * from './SignOutButton';

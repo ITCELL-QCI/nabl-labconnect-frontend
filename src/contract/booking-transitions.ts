@@ -30,7 +30,6 @@ export type TransitionActor = (typeof TRANSITION_ACTORS)[number];
 export const TRANSITION_ACTIONS = [
   'submit',
   'accept',
-  'counter',
   'reject',
   'withdraw',
   'expire',
@@ -47,8 +46,12 @@ export const TRANSITION_ACTIONS = [
   'decline_deviation',
   'release_report',
   'raise_dispute',
+  /** The buyer accepts the released report and closes the booking early (section 6.3). */
+  'confirm_satisfied',
   'close_dispute_window',
   'close_dispute',
+  /** The lab settles an open dispute itself, closing the booking (section 7.2). */
+  'settle_dispute',
 ] as const;
 export type TransitionAction = (typeof TRANSITION_ACTIONS)[number];
 
@@ -61,7 +64,10 @@ export const AUXILIARY_ACTIONS = [
   'view_slips',
   'update_dispatch',
   'upload_report',
+  'release_samples',
   'amend_report',
+  /** The lab clarifies an open dispute (section 7.1); recorded on the timeline, no status change. */
+  'clarify_dispute',
   'download_report',
   'create_share_link',
   'rate',
@@ -80,9 +86,15 @@ export type BookingAction = (typeof BOOKING_ACTIONS)[number];
  */
 export const BOOKING_EVENT_TYPES = [
   ...TRANSITION_ACTIONS,
+  /** The lab's counter, on bookings made before counters were removed. */
+  'counter',
   'update_dispatch',
   'upload_report',
+  /** Some samples' reports released while others are still being tested. */
+  'release_samples',
   'amend_report',
+  /** A lab's clarification on an open dispute (section 7.1). */
+  'clarify_dispute',
   'rate',
   'clear_flags',
   'process_refund',
@@ -113,8 +125,6 @@ export interface BookingTransition {
   timer?: BookingDeadline;
   /** The transition creates a refund under this rule of the PLAN A5 refund table. */
   refund?: RefundTrigger;
-  /** The transition moves the lab's share from `lab_pending` to `lab_available`. */
-  releasesLabShare?: true;
 }
 
 /**
@@ -127,7 +137,6 @@ export const BOOKING_TRANSITIONS: readonly BookingTransition[] = [
   { from: null, action: 'submit', actor: 'buyer', to: 'REQUESTED' },
 
   { from: 'REQUESTED', action: 'accept', actor: 'lab', to: 'ACCEPTED', deadline: 'lab_respond_by' },
-  { from: 'REQUESTED', action: 'counter', actor: 'lab', to: 'COUNTERED', deadline: 'lab_respond_by' },
   { from: 'REQUESTED', action: 'reject', actor: 'lab', to: 'REJECTED', deadline: 'lab_respond_by' },
   { from: 'REQUESTED', action: 'withdraw', actor: 'buyer', to: 'WITHDRAWN' },
   { from: 'REQUESTED', action: 'expire', actor: 'system', to: 'EXPIRED', timer: 'lab_respond_by' },
@@ -170,13 +179,18 @@ export const BOOKING_TRANSITIONS: readonly BookingTransition[] = [
     refund: 'intake_rejected',
   },
 
-  { from: 'IN_TESTING', action: 'release_report', actor: 'lab', to: 'RELEASED', releasesLabShare: true },
+  // The lab's share moves sample by sample as each report is released (`release_samples` and this row).
+  { from: 'IN_TESTING', action: 'release_report', actor: 'lab', to: 'RELEASED' },
   { from: 'IN_TESTING', action: 'cancel', actor: 'admin', to: 'CANCELLED', refund: 'admin_cancel' },
   { from: 'DEVIATION_PENDING', action: 'cancel', actor: 'admin', to: 'CANCELLED', refund: 'admin_cancel' },
 
   { from: 'RELEASED', action: 'raise_dispute', actor: 'buyer', to: 'DISPUTED', deadline: 'dispute_until' },
+  // The buyer is happy with the report and closes the booking early, before the window ends.
+  { from: 'RELEASED', action: 'confirm_satisfied', actor: 'buyer', to: 'CLOSED' },
   { from: 'RELEASED', action: 'close_dispute_window', actor: 'system', to: 'CLOSED', timer: 'dispute_until' },
   { from: 'DISPUTED', action: 'close_dispute', actor: 'admin', to: 'CLOSED' },
+  // The lab settles the dispute itself, without waiting for the admin.
+  { from: 'DISPUTED', action: 'settle_dispute', actor: 'lab', to: 'CLOSED' },
 ];
 
 /* ---------- lookups ---------- */
@@ -251,7 +265,7 @@ export function isTerminal(status: BookingStatus): boolean {
 
 /** The facts about a booking, beyond its status, that gate actions. */
 export interface BookingActionContext {
-  /** A counter row exists for the booking: the lab may not counter again. */
+  /** A counter row exists for the booking (bookings made before counters were removed). */
   counterUsed: boolean;
   /**
    * The deadline that governs the current status has passed and the sweep has not
@@ -259,8 +273,12 @@ export interface BookingActionContext {
    * `COUNTERED`, `pay_by` in `ACCEPTED`. Ignored in other statuses.
    */
   deadlinePassed: boolean;
-  /** Every sample is covered by a report (one whole-booking PDF, or one PDF per sample). */
+  /** Every sample being tested has a report: releasing them all releases the booking. */
   allSamplesCovered: boolean;
+  /** At least one sample being tested has a draft report that can be released. */
+  someSampleCovered: boolean;
+  /** At least one sample's report is released while others are still being tested. */
+  someSampleReleased: boolean;
   /** Now is before `dispute_until`. Only read in `RELEASED`. */
   disputeWindowOpen: boolean;
   /** Flags currently set on the booking. */
@@ -274,6 +292,8 @@ export const DEFAULT_ACTION_CONTEXT: BookingActionContext = {
   counterUsed: false,
   deadlinePassed: false,
   allSamplesCovered: false,
+  someSampleCovered: false,
+  someSampleReleased: false,
   disputeWindowOpen: true,
   flags: [],
   refundPending: false,
@@ -282,7 +302,6 @@ export const DEFAULT_ACTION_CONTEXT: BookingActionContext = {
 const REPORT_VISIBLE: readonly BookingStatus[] = ['RELEASED', 'DISPUTED', 'CLOSED'];
 
 function transitionGateOpen(t: BookingTransition, ctx: BookingActionContext): boolean {
-  if (t.action === 'counter' && ctx.counterUsed) return false;
   if (t.action === 'release_report' && !ctx.allSamplesCovered) return false;
   if (t.deadline === 'dispute_until') return ctx.disputeWindowOpen;
   if (t.deadline !== undefined && ctx.deadlinePassed) return false;
@@ -304,12 +323,16 @@ function auxiliaryAllowed(
       return role === 'buyer' && (status === 'SHIPPED' || status === 'AWAITING_DROP');
     case 'upload_report':
       return role === 'lab' && status === 'IN_TESTING';
+    case 'release_samples':
+      return role === 'lab' && status === 'IN_TESTING' && ctx.someSampleCovered;
     case 'amend_report':
-      return role === 'lab' && (status === 'RELEASED' || status === 'DISPUTED');
+      return role === 'lab' && (status === 'RELEASED' || status === 'DISPUTED' || (status === 'IN_TESTING' && ctx.someSampleReleased));
+    case 'clarify_dispute':
+      return role === 'lab' && status === 'DISPUTED';
     case 'download_report':
-      return REPORT_VISIBLE.includes(status);
+      return REPORT_VISIBLE.includes(status) || (status === 'IN_TESTING' && ctx.someSampleReleased);
     case 'create_share_link':
-      return role === 'buyer' && REPORT_VISIBLE.includes(status);
+      return role === 'buyer' && (REPORT_VISIBLE.includes(status) || (status === 'IN_TESTING' && ctx.someSampleReleased));
     case 'rate':
       return role === 'buyer' && REPORT_VISIBLE.includes(status);
     case 'clear_flags':

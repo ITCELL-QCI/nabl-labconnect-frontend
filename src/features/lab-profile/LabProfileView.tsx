@@ -7,7 +7,7 @@ import { BookabilityBanner, DetailsPanel } from './DetailsPanel';
 import { HolidaysPanel } from './HolidaysPanel';
 import { useLabProfile } from './hooks';
 import { RequestFormPanel } from './RequestFormPanel';
-import { SlotsPanel } from './SlotsPanel';
+import { SampleFieldsPanel } from './SampleFieldsPanel';
 import { TestsPanel } from './TestsPanel';
 
 /** Everything a lab manages about itself. Each panel loads and saves on its own. */
@@ -33,7 +33,7 @@ export function LabProfileView() {
         </>
       )}
       <TestsPanel />
-      <SlotsPanel />
+      {profile.data ? <SampleFieldsPanel profile={profile.data} /> : null}
       <HolidaysPanel />
       <BankAccountPanel />
     </>

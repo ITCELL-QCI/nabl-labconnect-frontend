@@ -128,6 +128,10 @@ export const adminLabSchema = z.object({
   validFrom: dateSchema,
   validTo: dateSchema,
   accreditationStatus: accreditationStatusSchema,
+  /** Approved accreditation extension: the lab stays bookable until this date past cert expiry; `null` when none (NABL §2). */
+  extensionValidTo: dateSchema.nullable(),
+  /** The admin's note for the extension, e.g. the NABL reference; `null` when none. */
+  extensionNote: z.string().nullable(),
   acceptingBookings: z.boolean(),
   bookable: z.boolean(),
   bookabilityIssues: z.array(bookabilityIssueSchema),
@@ -201,6 +205,19 @@ export const verifyLabBankAccountBodySchema = z.object({
   verified: z.boolean().default(true),
 });
 export type VerifyLabBankAccountBody = z.infer<typeof verifyLabBankAccountBodySchema>;
+
+/**
+ * `POST /admin/labs/:id/accreditation-extension`: the admin grants (or updates) an accreditation
+ * extension so the lab stays listed and bookable past its certificate expiry. `validTo: null` clears
+ * the extension. The extension date must be after the certificate's `validTo` (`VALIDATION_FAILED`).
+ */
+export const grantLabExtensionBodySchema = z.object({
+  /** Last day the extension covers, after the certificate expiry; `null` clears the extension. */
+  validTo: dateSchema.nullable(),
+  /** A short note for the admin's records, e.g. the NABL reference. */
+  note: longTextSchema.nullable().default(null),
+});
+export type GrantLabExtensionBody = z.infer<typeof grantLabExtensionBodySchema>;
 
 /* ---------- refunds ---------- */
 

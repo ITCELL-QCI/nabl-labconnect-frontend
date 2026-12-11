@@ -284,7 +284,7 @@ export function BookingDetailDemo({ backHref = '/dev/components' }: { backHref?:
               bookingCode={booking.code}
               index={index + 1}
               count={booking.sampleCount}
-              batch={booking.batch}
+              quantity={booking.quantity}
               item={booking.item}
               tests={tests.map((test) => test.parameter)}
               deliverTo={{ name: lab.name, address: lab.address, hours: lab.hours }}
