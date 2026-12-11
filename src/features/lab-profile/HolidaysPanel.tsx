@@ -36,7 +36,7 @@ function HolidaysEditor({ dates }: { dates: readonly string[] }) {
 
   return (
     <PanelBody className="grid gap-[14px]">
-      <p className="text-[14px] text-muted">Dates the lab is closed. Buyers cannot choose a slot on these days.</p>
+      <p className="text-[14px] text-muted">Dates the lab is closed. Buyers cannot choose these days for their samples to arrive.</p>
       {dates.length === 0 ? (
         <p className="text-[14px]">No holidays listed.</p>
       ) : (

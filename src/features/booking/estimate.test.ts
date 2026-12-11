@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_SETTINGS, computeAmounts } from '@/contract';
+import { DEFAULT_SETTINGS, MAX_SAMPLES_PER_BOOKING, computeAmounts } from '@/contract';
 import { estimateBooking, readSampleCount, standardFeeRates } from './estimate';
 
 describe('booking estimate', () => {
@@ -46,7 +46,7 @@ describe('booking estimate', () => {
     expect(readSampleCount('0')).toBe(1);
     expect(readSampleCount('2.5')).toBe(1);
     expect(readSampleCount(' 7 ')).toBe(7);
-    expect(readSampleCount('500')).toBe(20);
+    expect(readSampleCount('500')).toBe(MAX_SAMPLES_PER_BOOKING);
     expect(estimateBooking([100000], '').sampleCount).toBe(1);
   });
 });

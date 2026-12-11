@@ -1,7 +1,6 @@
 /** Wording for the contract's enum values on the booking screens (from the prototype). */
 import type {
   BookingFlag,
-  BookingSlot,
   CancelledBy,
   DispatchMode,
   HazardClass,
@@ -9,9 +8,9 @@ import type {
   PaymentMethod,
   RefundTrigger,
   RejectReason,
-  SlotLabel,
+  SampleStatus,
 } from '@/contract';
-import { formatTimeOfDay } from '@/lib/format';
+import type { ChipTone } from '@/components/ui';
 
 export const HAZARD_LABEL: Record<HazardClass, string> = {
   none: 'None',
@@ -33,12 +32,32 @@ export const DISPATCH_MODE_CHOICE: Record<DispatchMode, string> = {
   in_person: 'Drop in person',
 };
 
-export const SLOT_NAME: Record<SlotLabel, string> = { morning: 'Morning', afternoon: 'Afternoon' };
-
-/** "Morning, 10 am to 1 pm". */
-export function slotText(slot: Pick<BookingSlot, 'label' | 'startTime' | 'endTime'>): string {
-  return `${SLOT_NAME[slot.label]}, ${formatTimeOfDay(slot.startTime)} to ${formatTimeOfDay(slot.endTime)}`;
+/**
+ * A booking's samples in a few words: "TMT bars, 16 mm", "TMT bars, 16 mm + 1 more".
+ * Takes the sample names in order.
+ */
+export function samplesText(names: readonly string[]): string {
+  const [first, ...rest] = names;
+  if (first === undefined) return '';
+  return rest.length ? `${first} + ${rest.length} more` : first;
 }
+
+/** A sample's name with its grade: "TMT bars, Fe 500D". */
+export function sampleTitle(sample: { name: string; grade?: string | null }): string {
+  return sample.grade ? `${sample.name}, ${sample.grade}` : sample.name;
+}
+
+/** Where one sample stands, as a chip. */
+export const SAMPLE_STATUS_META: Record<SampleStatus, { label: string; tone: ChipTone }> = {
+  requested: { label: 'Requested', tone: 'neutral' },
+  accepted: { label: 'Accepted', tone: 'info' },
+  rejected: { label: 'Rejected by lab', tone: 'bad' },
+  deviation: { label: 'Deviation', tone: 'warn' },
+  in_testing: { label: 'In testing', tone: 'info' },
+  intake_rejected: { label: 'Rejected at intake', tone: 'bad' },
+  released: { label: 'Report released', tone: 'good' },
+  cancelled: { label: 'Cancelled', tone: 'neutral' },
+};
 
 export const FLAG_LABEL: Record<BookingFlag, string> = {
   not_arrived: 'Sample not received',

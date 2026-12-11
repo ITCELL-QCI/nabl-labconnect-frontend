@@ -67,7 +67,7 @@ export function SharedReportView() {
               { label: 'Version', value: `${report.version} of ${report.currentVersion}` },
               {
                 label: 'Sample',
-                value: `${report.sample.itemName}, batch ${report.sample.batchNo}${report.sample.sampleRef ? ` (sample ${report.sample.sampleRef})` : ''}`,
+                value: `${report.sample.grade ? `${report.sample.name}, ${report.sample.grade}` : report.sample.name}${report.sample.sampleRef ? ` (sample ${report.sample.sampleRef})` : ''}`,
               },
               { label: 'Document hash', value: <span className="text-[13px] break-all">{report.sha256}</span> },
               { label: 'Link valid until', value: formatDateTime(report.linkExpiresAt) },

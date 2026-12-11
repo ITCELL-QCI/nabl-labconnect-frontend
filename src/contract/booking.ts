@@ -2,7 +2,7 @@
 // Source: nabl-labconnect-backend/src/contract. Change it there, then run `pnpm contract:sync`.
 
 /**
- * Bookings: holding a slot, making a request, the lab's decision, the counter,
+ * Bookings: making a request of one or more samples, the lab's decision on each sample,
  * withdrawing and cancelling, plus the two read shapes every booking screen
  * uses: the list row and the booking detail.
  *
@@ -19,7 +19,6 @@ import { BOOKING_ACTIONS, BOOKING_EVENT_TYPES, PROGRESS_STEPS, TRANSITION_ACTORS
 import {
   bookingCodeSchema,
   bookingFlagSchema,
-  bookingRefSchema,
   bookingStatusSchema,
   cancelledBySchema,
   counterStatusSchema,
@@ -36,11 +35,11 @@ import {
   queryBooleanSchema,
   refundStatusSchema,
   rejectReasonSchema,
+  sampleStatusSchema,
+  intakeOutcomeSchema,
   sampleRefSchema,
   shortTextSchema,
   signedPaiseSchema,
-  slotLabelSchema,
-  timeOfDaySchema,
   timestampSchema,
 } from './common';
 import { requestFormAnswersSchema, requestFormResponseSchema } from './request-form';
@@ -48,7 +47,7 @@ import { dispatchSchema } from './dispatch';
 import { disputeSchema, ratingSchema } from './dispute';
 import { BOOKING_STATUSES, type BookingStatus, type Role } from './enums';
 import { fileIdsSchema } from './files';
-import { intakeSchema } from './intake';
+import { intakeChecklistSchema, intakeSchema } from './intake';
 import { paymentSummarySchema, priceBreakdownSchema, refundSummarySchema } from './payment';
 import { reportSchema } from './report';
 
@@ -56,100 +55,76 @@ export const bookingActionSchema = z.enum(BOOKING_ACTIONS);
 export const bookingEventTypeSchema = z.enum(BOOKING_EVENT_TYPES);
 export const transitionActorSchema = z.enum(TRANSITION_ACTORS);
 
-/** Most samples one booking may have (the prototype's form limit). */
-export const MAX_SAMPLES_PER_BOOKING = 20;
-/** Most tests one booking may have. */
+/** Most samples one booking may have. */
+export const MAX_SAMPLES_PER_BOOKING = 10;
+/** Most filled request-form PDFs one sample may carry. */
+export const MAX_REQUEST_FORM_PDFS = 5;
+/** Most tests one sample may have. */
 export const MAX_LINES_PER_BOOKING = 30;
 
-/** The request form the buyer sent for one material: the filled PDF or the answers to the online form. */
+/** The request form the buyer sent for one sample: filled PDFs of the lab's form, or the answers to its online form. */
 export const bookingRequestFormSchema = z.object({
+  /** The sample's material (its tests' product). */
   material: z.string(),
-  /** The buyer's filled copy of the lab's PDF. */
-  file: fileRefSchema.nullable(),
+  /** The buyer's filled copies of the lab's PDF. */
+  files: z.array(fileRefSchema),
   /** The answers to the online form, with the questions as they were when booked. */
   responses: z.array(requestFormResponseSchema).nullable(),
 });
 export type BookingRequestForm = z.infer<typeof bookingRequestFormSchema>;
 
-/* ---------- slot hold ---------- */
-
-/**
- * `POST /bookings/slot-hold`: the buyer reserves one place in a slot while
- * filling in the booking form. The hold lasts `slot_hold_minutes` (default 15)
- * and is released by itself. A full slot or a holiday is `SLOT_UNAVAILABLE`.
- * A buyer holds one slot per lab at a time: a new hold replaces the old one.
- */
-export const createSlotHoldBodySchema = z.object({
-  labSiteId: idSchema,
-  slotId: idSchema,
-  date: dateSchema,
-});
-export type CreateSlotHoldBody = z.infer<typeof createSlotHoldBodySchema>;
-
-export const slotHoldSchema = z.object({
-  /** Opaque. Send it back as `slotHoldId` in `POST /bookings`. */
-  holdId: z.string(),
-  labSiteId: idSchema,
-  slotId: idSchema,
-  date: dateSchema,
-  expiresAt: timestampSchema,
-});
-export type SlotHold = z.infer<typeof slotHoldSchema>;
-
 /* ---------- create ---------- */
 
 /**
- * `POST /bookings`: the buyer submits a request. One lab, one item, one batch,
- * N identical samples, one or more tests; every test runs on every sample.
+ * One sample of a request: what the buyer calls it, its grade and quantity, the tests to run on
+ * it and its request form.
  *
- * - `scopeLineIds`: tests of that lab. A test of another lab or an inactive one
- *   is `TEST_NOT_AVAILABLE`. "Price on request" tests are allowed and count as 0
- *   until the lab sets the price with its counter.
- * - `buyerSiteId`: the site the sample comes from; the default site when left out.
- * - `requestedDate` + `slotId`: when the sample is expected at the lab. The date
- *   must be tomorrow or later.
- * - `slotHoldId`: the hold made while filling the form. Without it the slot is
- *   taken directly if it still has room (`SLOT_UNAVAILABLE` otherwise); an
- *   unknown or lapsed hold is `SLOT_HOLD_EXPIRED`.
- * - `requestForms`: the lab's request form for each material of the chosen tests
- *   (`LabDetail.materialForms`): `fileId`, the PDF filled in (kind
- *   `test_request_form`), or `answers` to the online form by question id. For a
- *   material whose form the lab offers, exactly one of the two is required.
- * - `documentFileIds`: optional extra documents (kind `booking_doc`).
- *
- * A lab that is not bookable is `LAB_NOT_BOOKABLE`. Prices and fee rates are
- * copied onto the booking here and do not follow later changes.
+ * - `scopeLineIds`: tests of the lab, all on one product (the sample's material). A test of another
+ *   lab or an inactive one is `TEST_NOT_AVAILABLE`. "Price on request" tests are allowed; the lab
+ *   prices them when it accepts the sample.
+ * - `grade` and `quantity`: required when the lab says so (`LabDetail.sampleFieldRules`).
+ * - `requestForm`: the lab's request form for the material (`LabDetail.materialForms`): `fileIds`,
+ *   the PDF filled in (kind `test_request_form`, up to `MAX_REQUEST_FORM_PDFS`), or `answers` to the
+ *   online form. When the lab offers a form for the material, one of the two is required.
  */
-export const createBookingBodySchema = z.object({
-  labSiteId: idSchema,
-  buyerSiteId: idSchema.optional(),
+export const bookingSampleInputSchema = z.object({
+  name: shortTextSchema,
+  grade: shortTextSchema.optional(),
+  quantity: shortTextSchema.optional(),
   scopeLineIds: z
     .array(idSchema)
     .min(1)
     .max(MAX_LINES_PER_BOOKING)
     .refine((ids) => new Set(ids).size === ids.length, { message: 'Each test once' }),
-  itemName: shortTextSchema,
-  grade: shortTextSchema.optional(),
-  batchNo: shortTextSchema,
-  sampleCount: z.int().min(1).max(MAX_SAMPLES_PER_BOOKING),
-  qtyPerSample: shortTextSchema.optional(),
+  requestForm: z
+    .object({
+      fileIds: z.array(idSchema).max(MAX_REQUEST_FORM_PDFS).default([]),
+      answers: requestFormAnswersSchema.optional(),
+    })
+    .default({ fileIds: [] }),
+});
+export type BookingSampleInput = z.infer<typeof bookingSampleInputSchema>;
+
+/**
+ * `POST /bookings`: the buyer submits a request to one lab: one or more samples
+ * (`MAX_SAMPLES_PER_BOOKING`), each with its own tests, plus what is common to all of them.
+ *
+ * - `buyerSiteId`: the site the samples come from; the default site when left out.
+ * - `requestedDate`: when the samples are expected at the lab: tomorrow or later, not one of the
+ *   lab's holidays.
+ * - `documentFileIds`: optional extra documents (kind `booking_doc`).
+ *
+ * A lab that is not bookable is `LAB_NOT_BOOKABLE`. Prices and fee rates are copied onto the
+ * booking here and do not follow later changes.
+ */
+export const createBookingBodySchema = z.object({
+  labSiteId: idSchema,
+  buyerSiteId: idSchema.optional(),
+  samples: z.array(bookingSampleInputSchema).min(1).max(MAX_SAMPLES_PER_BOOKING),
   hazardClass: hazardClassSchema.default('none'),
   dispatchMode: dispatchModeSchema,
   requestedDate: dateSchema,
-  slotId: idSchema,
-  slotHoldId: z.string().min(1).max(200).optional(),
   notes: longTextSchema.optional(),
-  requestForms: z
-    .array(
-      z.object({
-        /** The material's name or key (`materialKey`). */
-        material: shortTextSchema,
-        fileId: idSchema.optional(),
-        answers: requestFormAnswersSchema.optional(),
-      }),
-    )
-    .max(MAX_LINES_PER_BOOKING)
-    .default([]),
   documentFileIds: fileIdsSchema.default([]),
 });
 export type CreateBookingBody = z.infer<typeof createBookingBodySchema>;
@@ -166,28 +141,41 @@ export const rejectBookingBodySchema = z
 export type RejectBookingBody = z.infer<typeof rejectBookingBodySchema>;
 
 /**
- * `POST /bookings/:id/counter`: the lab's one counter on a `REQUESTED` booking.
- * It may change any of three things; at least one must differ from the request.
- * - `proposedDate`: a new arrival date (the slot label is kept)
- * - `priceAdjustmentPaise`: added to the tests amount of the whole booking;
- *   negative for a discount. It may not make the tests amount negative.
- * - `proposedQtyPerSample`: a new quantity per sample (not a new sample count)
- *
- * A second counter is `COUNTER_ALREADY_USED`. The buyer has
- * `counter_response_hours` (default 24) to answer.
+ * `POST /bookings/:id/accept`: the lab's answer to a `REQUESTED` booking, one decision per sample.
+ * Every sample must be decided, and at least one accepted (to turn the whole request down use
+ * `POST /bookings/:id/reject`). A rejected sample needs a `reason` (`other` also a `note`) and is
+ * dropped from the price. An accepted sample's "price on request" tests need their price in
+ * `prices` (by booking line id). The booking's amounts become the sums over the accepted samples.
  */
-export const counterBookingBodySchema = z
+export const acceptBookingBodySchema = z
   .object({
-    proposedDate: dateSchema.optional(),
-    priceAdjustmentPaise: signedPaiseSchema.default(0),
-    proposedQtyPerSample: shortTextSchema.optional(),
-    note: longTextSchema,
+    samples: z
+      .array(
+        z
+          .object({
+            sampleId: idSchema,
+            decision: z.enum(['accept', 'reject']),
+            reason: rejectReasonSchema.optional(),
+            note: longTextSchema.optional(),
+            prices: z.array(z.object({ lineId: idSchema, unitPricePaise: paiseSchema })).max(MAX_LINES_PER_BOOKING).default([]),
+          })
+          .superRefine((v, ctx) => {
+            if (v.decision !== 'reject') return;
+            if (!v.reason) ctx.addIssue({ code: 'custom', path: ['reason'], message: 'Say why the sample is rejected' });
+            else if (v.reason === 'other' && !v.note) ctx.addIssue({ code: 'custom', path: ['note'], message: 'Say why' });
+          }),
+      )
+      .min(1)
+      .max(MAX_SAMPLES_PER_BOOKING),
   })
-  .refine(
-    (v) => v.proposedDate !== undefined || v.priceAdjustmentPaise !== 0 || v.proposedQtyPerSample !== undefined,
-    { message: 'Change the date, the price or the quantity' },
-  );
-export type CounterBookingBody = z.infer<typeof counterBookingBodySchema>;
+  .superRefine((v, ctx) => {
+    const ids = v.samples.map((sample) => sample.sampleId);
+    if (new Set(ids).size !== ids.length) ctx.addIssue({ code: 'custom', path: ['samples'], message: 'Decide each sample once' });
+    if (!v.samples.some((sample) => sample.decision === 'accept')) {
+      ctx.addIssue({ code: 'custom', path: ['samples'], message: 'Accept at least one sample, or reject the request' });
+    }
+  });
+export type AcceptBookingBody = z.infer<typeof acceptBookingBodySchema>;
 
 /**
  * `POST /bookings/:id/cancel`: the buyer (from `ACCEPTED` or `PAID`) or the lab
@@ -224,20 +212,13 @@ export const bookingDeadlinesSchema = z.object({
 });
 export type BookingDeadlines = z.infer<typeof bookingDeadlinesSchema>;
 
-export const bookingSlotSchema = z.object({
-  id: idSchema,
-  label: slotLabelSchema,
-  startTime: timeOfDaySchema,
-  endTime: timeOfDaySchema,
-});
-export type BookingSlot = z.infer<typeof bookingSlotSchema>;
 
 /** A released report as listed on booking rows and the Reports page. */
 export const reportBriefSchema = z.object({
   id: idSchema,
   ulr: z.string(),
   version: z.int().min(1),
-  /** `null` when the report covers all samples. */
+  /** `null` for an older report that covers all samples. */
   sampleRef: sampleRefSchema.nullable(),
   releasedAt: timestampSchema,
 });
@@ -304,18 +285,16 @@ export const bookingListItemSchema = z.object({
   id: idSchema,
   code: bookingCodeSchema,
   status: bookingStatusSchema,
-  itemName: z.string(),
-  grade: z.string().nullable(),
-  batchNo: z.string(),
-  sampleCount: z.int().min(1),
+  /** The samples, in order. */
+  samples: z.array(z.object({ id: idSchema, seq: z.int().min(1), sampleRef: sampleRefSchema, name: z.string(), status: sampleStatusSchema })).min(1),
   hazardClass: hazardClassSchema,
   dispatchMode: dispatchModeSchema,
-  /** When the sample is expected at the lab (the counter's date once accepted). */
+  /** When the samples are expected at the lab. */
   requestedDate: dateSchema,
-  slotLabel: slotLabelSchema,
-  /** One entry per booked test, in order. */
+  /** One entry per booked test, in order of the samples. */
   lines: z.array(
     z.object({
+      sampleId: idSchema,
       parameter: z.string(),
       method: z.string(),
       unitPricePaise: paiseSchema.nullable(),
@@ -329,7 +308,7 @@ export const bookingListItemSchema = z.object({
   needsAction: z.boolean(),
   progress: progressSchema,
   deadlines: bookingDeadlinesSchema,
-  /** The tests amount: sum of line prices × samples + adjustment. */
+  /** The tests amount: the sum of the accepted samples' line prices. */
   testsPaise: paiseSchema,
   /** What the buyer pays. */
   totalPaise: paiseSchema,
@@ -368,12 +347,13 @@ export type BookingList = z.infer<typeof bookingListSchema>;
 
 export const bookingLineSchema = z.object({
   id: idSchema,
+  sampleId: idSchema,
   /** The lab's test this line was copied from; `null` if the lab has since deleted it. */
   scopeLineId: idSchema.nullable(),
   parameter: z.string(),
   product: z.string(),
   method: z.string(),
-  /** Price per sample copied at request time. `null` was "price on request" and counts as 0. */
+  /** Price copied at request time. `null` is "price on request" until the lab accepts the sample with a price. */
   unitPricePaise: paiseSchema.nullable(),
   tatDays: z.int().min(1),
   /** Whether the lab declared the test accredited when it was booked. */
@@ -381,17 +361,39 @@ export const bookingLineSchema = z.object({
 });
 export type BookingLine = z.infer<typeof bookingLineSchema>;
 
+/**
+ * One sample of a booking. Its tests are the booking's `lines` with its `sampleId`.
+ * Role visibility: `labNetPaise` goes to the lab and the admin only.
+ */
 export const sampleSchema = z.object({
   id: idSchema,
   /** 1-based. */
   seq: z.int().min(1),
   sampleRef: sampleRefSchema,
+  name: z.string(),
+  grade: z.string().nullable(),
+  quantity: z.string().nullable(),
+  status: sampleStatusSchema,
+  /** Set when the lab rejected the sample at review. */
+  rejectReason: rejectReasonSchema.nullable(),
+  rejectNote: z.string().nullable(),
+  /** The sample's tests amount and what the buyer pays for it (tests, GST, fee and its GST). */
+  testsPaise: paiseSchema,
+  totalPaise: paiseSchema,
+  /** Lab and admin only. */
+  labNetPaise: paiseSchema.optional(),
+  /** `null` when the lab offers no request form for the material. */
+  requestForm: bookingRequestFormSchema.nullable(),
   /** The lab's own id for the sample; `null` until intake. */
   labSampleId: z.string().nullable(),
+  /** What the lab found at intake; `null` before. */
+  intake: z
+    .object({ outcome: intakeOutcomeSchema, checklist: intakeChecklistSchema.nullable(), note: z.string().nullable() })
+    .nullable(),
 });
 export type Sample = z.infer<typeof sampleSchema>;
 
-/** The lab's one counter. */
+/** The lab's counter, on bookings made before counters were removed. */
 export const counterSchema = z.object({
   /** `null` when the lab did not change the date. */
   proposedDate: dateSchema.nullable(),
@@ -402,8 +404,6 @@ export const counterSchema = z.object({
   status: counterStatusSchema,
   respondBy: timestampSchema,
   createdAt: timestampSchema,
-  /** The price breakdown the booking gets if the buyer accepts. Same role visibility as `price`. */
-  proposedPrice: priceBreakdownSchema,
 });
 export type Counter = z.infer<typeof counterSchema>;
 
@@ -446,18 +446,11 @@ export const bookingDetailSchema = z.object({
   code: bookingCodeSchema,
   status: bookingStatusSchema,
 
-  itemName: z.string(),
-  grade: z.string().nullable(),
-  batchNo: z.string(),
-  sampleCount: z.int().min(1),
-  /** The counter's quantity once a counter that changed it is accepted. */
-  qtyPerSample: z.string().nullable(),
   hazardClass: hazardClassSchema,
   /** Chosen at booking time; `dispatch.mode` is how it was actually sent. */
   dispatchMode: dispatchModeSchema,
-  /** When the sample is expected at the lab (the counter's date once accepted). */
+  /** When the samples are expected at the lab. */
   requestedDate: dateSchema,
-  slot: bookingSlotSchema,
   notes: z.string().nullable(),
 
   /** Set when the status is `REJECTED`. */
@@ -498,10 +491,8 @@ export const bookingDetailSchema = z.object({
 
   lines: z.array(bookingLineSchema).min(1),
   samples: z.array(sampleSchema).min(1),
-  /** `null` when the lab never countered. */
+  /** `null` unless the lab countered (only on bookings made before counters were removed). */
   counter: counterSchema.nullable(),
-  /** The request form sent for each material, in the order of the lines. Materials that needed none are left out. */
-  requestForms: z.array(bookingRequestFormSchema),
   /** Extra documents the buyer attached. */
   documents: z.array(fileRefSchema),
 
@@ -520,7 +511,7 @@ export const bookingDetailSchema = z.object({
    * drafts, so for the buyer this is empty until the booking is released.
    */
   reports: z.array(reportSchema),
-  /** Samples no current report covers yet. Empty means the lab may release. Lab and admin only. */
+  /** Samples being tested that no current report covers yet. Lab and admin only. */
   uncoveredSampleIds: z.array(idSchema).optional(),
 
   dispute: disputeSchema.nullable(),
@@ -536,17 +527,6 @@ export const bookingDetailSchema = z.object({
 });
 export type BookingDetail = z.infer<typeof bookingDetailSchema>;
 
-/**
- * `POST /bookings` response: the new booking's detail plus the duplicate-batch
- * warning of the prototype's booking form.
- *
- * `duplicateBatch` is another booking of the same buyer organisation with the
- * same lab and the same batch number (compared trimmed and case-insensitively)
- * that is still active (not an exit and not `CLOSED`); the most recent one when
- * there are several, `null` when there is none. It is only a warning: the new
- * booking has been created either way.
- */
-export const bookingCreatedSchema = bookingDetailSchema.extend({
-  duplicateBatch: bookingRefSchema.nullable(),
-});
+/** `POST /bookings` response: the new booking's detail. */
+export const bookingCreatedSchema = bookingDetailSchema;
 export type BookingCreated = z.infer<typeof bookingCreatedSchema>;

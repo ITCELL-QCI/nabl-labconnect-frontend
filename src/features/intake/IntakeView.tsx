@@ -23,11 +23,11 @@ import {
 } from '@/components/ui';
 import { BookingRows } from '@/features/booking/BookingRows';
 import { useBookings } from '@/features/booking/hooks';
-import { FLAG_LABEL, HAZARD_LABEL } from '@/features/booking/labels';
+import { FLAG_LABEL, HAZARD_LABEL, samplesText } from '@/features/booking/labels';
 import { callApi, isApiError } from '@/lib/api';
 import { contractResolver, errorMessage } from '@/lib/forms';
 import { formatDate, plural } from '@/lib/format';
-import { CheckInDialog, checkInTarget, type CheckInTarget } from './CheckInDialog';
+import { CheckInByIdDialog, CheckInDialog } from './CheckInDialog';
 
 const QUEUE = { pageSize: 50 } as const;
 const CHECKABLE = ['SHIPPED', 'AWAITING_DROP'] as const;
@@ -80,21 +80,11 @@ function FindForm({ onFound }: { onFound: (booking: BookingDetail) => void }) {
   );
 }
 
-function listTarget(item: BookingListItem): CheckInTarget {
-  return {
-    id: item.id,
-    code: item.code,
-    itemName: item.itemName,
-    batchNo: item.batchNo,
-    sampleCount: item.sampleCount,
-    hazardClass: item.hazardClass,
-    totalPaise: item.totalPaise,
-  };
-}
-
-function ExpectedCard({ item, onCheckIn }: { item: BookingListItem; onCheckIn: (target: CheckInTarget) => void }) {
+function ExpectedCard({ item, onCheckIn }: { item: BookingListItem; onCheckIn: (id: string) => void }) {
   const due = item.dispatch?.expectedArrival ?? item.requestedDate;
   const sent = canCheckIn(item.status);
+  const accepted = item.samples.filter((sample) => sample.status === 'accepted');
+  const expected = accepted.length ? accepted : item.samples;
   return (
     <div className="grid grid-cols-[minmax(0,1fr)_auto] gap-x-[18px] gap-y-2 border-b border-line p-[18px] last:border-b-0 max-[600px]:grid-cols-[minmax(0,1fr)]">
       <div className="min-w-0">
@@ -102,12 +92,11 @@ function ExpectedCard({ item, onCheckIn }: { item: BookingListItem; onCheckIn: (
           <Link href={`/bookings/${item.id}`} className="hover:underline">
             {item.code}
           </Link>{' '}
-          · {item.itemName}
+          · {samplesText(expected.map((sample) => sample.name))}
         </h3>
         <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[13px] text-muted">
           <span>{item.buyer.orgName}</span>
-          <span>Batch {item.batchNo}</span>
-          <span>{plural(item.sampleCount, 'sample')}</span>
+          <span>{plural(expected.length, 'sample')}</span>
           {item.dispatch ? (
             <span>
               {item.dispatch.mode === 'courier'
@@ -135,7 +124,7 @@ function ExpectedCard({ item, onCheckIn }: { item: BookingListItem; onCheckIn: (
           variant="primary"
           disabled={!sent}
           title={sent ? undefined : 'The buyer has not recorded the dispatch yet'}
-          onClick={() => onCheckIn(listTarget(item))}
+          onClick={() => onCheckIn(item.id)}
         >
           Check in
         </Button>
@@ -148,13 +137,13 @@ function ExpectedCard({ item, onCheckIn }: { item: BookingListItem; onCheckIn: (
 export function IntakeView() {
   const router = useRouter();
   const { toast } = useToast();
-  const [checking, setChecking] = useState<CheckInTarget | null>(null);
+  const [checking, setChecking] = useState<{ booking: BookingDetail } | { id: string } | null>(null);
   const expected = useBookings({ ...QUEUE, status: 'PAID,SHIPPED,AWAITING_DROP', sort: 'arrival' });
   const onHold = useBookings({ ...QUEUE, status: 'DEVIATION_PENDING', sort: 'recent' });
 
   const onFound = (booking: BookingDetail) => {
     if (canCheckIn(booking.status)) {
-      setChecking(checkInTarget(booking));
+      setChecking({ booking });
     } else if (booking.status === 'PAID') {
       toast(`${booking.code} is paid but the buyer has not recorded the dispatch yet. Check it in once they do.`, { tone: 'bad' });
     } else if (isExitStatus(booking.status)) {
@@ -170,7 +159,7 @@ export function IntakeView() {
     <>
       <PageHeader
         title="Sample intake"
-        sub="Check each arriving sample against its booking: booking ID and batch on the slip, count, seal and condition."
+        sub="Check each arriving sample against its booking: booking ID on the slip, seal, quantity and condition."
       />
       <FindForm onFound={onFound} />
       <h2 className="mt-[6px] mb-[10px]">Expected samples</h2>
@@ -184,7 +173,7 @@ export function IntakeView() {
         ) : expected.data.items.length === 0 ? (
           <EmptyState title="No samples expected.">Paid bookings appear here until the sample is checked in.</EmptyState>
         ) : (
-          expected.data.items.map((item) => <ExpectedCard key={item.id} item={item} onCheckIn={setChecking} />)
+          expected.data.items.map((item) => <ExpectedCard key={item.id} item={item} onCheckIn={(id) => setChecking({ id })} />)
         )}
       </Panel>
       {onHold.data?.items.length ? (
@@ -200,7 +189,11 @@ export function IntakeView() {
           Could not load the bookings on hold. <ButtonLink href="/lab/bookings" variant="link" size="sm">See all bookings</ButtonLink>
         </p>
       ) : null}
-      {checking ? <CheckInDialog target={checking} onClose={() => setChecking(null)} /> : null}
+      {checking === null ? null : 'booking' in checking ? (
+        <CheckInDialog booking={checking.booking} onClose={() => setChecking(null)} />
+      ) : (
+        <CheckInByIdDialog bookingId={checking.id} onClose={() => setChecking(null)} />
+      )}
     </>
   );
 }

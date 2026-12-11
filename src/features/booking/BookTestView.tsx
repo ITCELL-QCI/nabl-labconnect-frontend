@@ -1,19 +1,10 @@
 'use client';
 
 import { useParams, useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Controller, useForm, useWatch, type Path } from 'react-hook-form';
+import { DISPATCH_MODES, HAZARD_CLASSES, type Draft, type LabDetail } from '@/contract';
 import {
-  DISPATCH_MODES,
-  HAZARD_CLASSES,
-  MAX_SAMPLES_PER_BOOKING,
-  type Draft,
-  type LabDetail,
-  type PublicTest,
-  type SlotHold,
-} from '@/contract';
-import {
-  Banner,
   Button,
   ButtonLink,
   EmptyState,
@@ -38,94 +29,69 @@ import {
 import { DraftStatus, RestoredDraftBanner } from '@/features/drafts/DraftNotices';
 import { useAutoSave, useDiscardDraft, useDraft, useForgetDraft } from '@/features/drafts/hooks';
 import { discardUpload, UploadedFileList } from '@/features/files/UploadedFiles';
-import { useLabDetail, useLabSlotAvailability } from '@/features/search/hooks';
+import { useLabDetail } from '@/features/search/hooks';
 import { labHref, parseTestIds, selectedTests } from '@/features/search/lab';
-import { isApiError } from '@/lib/api';
 import { applyApiError, errorMessage } from '@/lib/forms';
-import { addDays, formatBps, formatCountdown, formatDate, formatINR, plural, todayInKolkata } from '@/lib/format';
-import { useNow } from '@/lib/use-now';
+import { addDays, formatBps, formatDate, formatINR, plural, todayInKolkata } from '@/lib/format';
 import { estimateBooking } from './estimate';
 import { useFeeRates } from './rates';
 import {
-  BOOKING_FIELDS,
   bookingDefaults,
+  bookingFieldPaths,
   bookingResolver,
   draftFileIds,
-  materialFormErrors,
+  formPathOf,
+  initialSamples,
   materialOffers,
-  requestFormFieldPaths,
   restoreBookingDraft,
+  sampleErrors,
+  samplePrices,
   toBookingDraftData,
   type BookingFormValues,
 } from './forms';
-import { MaterialRequestForms, materialsNeedingForm } from './MaterialRequestForms';
-import { useCreateBooking, useDuplicateBatch, useSlotHold, useUsableFiles } from './hooks';
-import { DISPATCH_MODE_CHOICE, HAZARD_LABEL, slotText } from './labels';
+import { SampleForms } from './SampleForms';
+import { useCreateBooking, useUsableFiles } from './hooks';
+import { DISPATCH_MODE_CHOICE, HAZARD_LABEL } from './labels';
 
-const DATE = /^\d{4}-\d{2}-\d{2}$/;
-
-/** The remaining time of a slot hold, ticking every second. */
-function HoldCountdown({ hold }: { hold: SlotHold }) {
-  const now = useNow(1000);
-  return (
-    <Banner tone="good" flush className="col-span-full">
-      <b>Slot held for you.</b> Send the request within <b>{formatCountdown(hold.expiresAt, now)}</b> to keep it.
-    </Banner>
-  );
-}
-
-function EstimatePanel({ lines, sampleCount, children }: {
-  lines: readonly PublicTest[];
-  sampleCount: string;
-  children: React.ReactNode;
-}) {
+function EstimatePanel({ prices, children }: { prices: readonly (readonly (number | null)[])[]; children: React.ReactNode }) {
   const live = useFeeRates();
-  const estimate = estimateBooking(
-    lines.map((line) => line.pricePaise),
-    sampleCount,
-    live.live ? live.rates : undefined,
-  );
-  const { amounts, rates } = estimate;
+  const rates = live.live ? live.rates : undefined;
+  // Each sample is priced on its own, as the API does; the booking's amounts are their sums.
+  const estimates = prices.filter((tests) => tests.length > 0).map((tests) => estimateBooking(tests, 1, rates));
+  const sum = (pick: (amounts: (typeof estimates)[number]['amounts']) => number) => estimates.reduce((total, e) => total + pick(e.amounts), 0);
+  const shownRates = estimates[0]?.rates ?? estimateBooking([0], 1, rates).rates;
+  const unpriced = estimates.reduce((total, e) => total + e.unpricedCount, 0);
   return (
     <Panel className="sticky top-[calc(74px+env(safe-area-inset-top,0px))] max-[980px]:static">
       <PanelHeader>
         <h2>Estimate</h2>
       </PanelHeader>
       <PanelBody>
-        {lines.map((line) => (
-          <div key={line.id} className="mb-[6px] flex justify-between gap-3 text-[13px]">
-            <span className="min-w-0">
-              {line.parameter}
-              {line.isAccredited ? null : <span className="text-warn"> · non-accredited</span>}
-            </span>
-            <span className="whitespace-nowrap">{line.pricePaise === null ? 'On request' : formatINR(line.pricePaise)}</span>
-          </div>
-        ))}
-        <div className="mt-[10px] border-t border-line pt-[10px]" aria-live="polite">
+        <div aria-live="polite">
           <KeyValue
             layout="amounts"
             className="my-0"
             items={[
-              { label: `Tests × ${plural(estimate.sampleCount, 'sample')}`, value: formatINR(amounts.testsPaise) },
-              { label: `GST on tests (${formatBps(rates.gstRateBps)})`, value: formatINR(amounts.gstPaise) },
+              { label: `Tests, ${plural(estimates.length, 'sample')}`, value: formatINR(sum((a) => a.testsPaise)) },
+              { label: `GST on tests (${formatBps(shownRates.gstRateBps)})`, value: formatINR(sum((a) => a.gstPaise)) },
               {
-                label: `Platform fee (${formatBps(rates.platformFeeRateBps)}) + GST`,
-                value: formatINR(amounts.platformFeePaise + amounts.platformFeeGstPaise),
+                label: `Platform fee (${formatBps(shownRates.platformFeeRateBps)}) + GST`,
+                value: formatINR(sum((a) => a.platformFeePaise + a.platformFeeGstPaise)),
               },
-              { label: 'Total', value: formatINR(amounts.totalPaise), strong: true },
+              { label: 'Total', value: formatINR(sum((a) => a.totalPaise)), strong: true },
             ]}
           />
         </div>
-        {estimate.unpricedCount ? (
+        {unpriced ? (
           <p className="mt-[10px] text-[13px] text-warn">
-            {estimate.unpricedCount === 1 ? 'One test is' : `${estimate.unpricedCount} tests are`} “price on request” and not in
-            this total. The lab sets the price in its reply and you decide then.
+            {unpriced === 1 ? 'One test is' : `${unpriced} tests are`} “price on request” and not in this total. The lab sets the
+            price when it accepts, and you see it before paying.
           </p>
         ) : null}
         {children}
         <p className="mt-[10px] text-[13px] text-muted">
-          No payment now. The lab can accept, decline or propose a new date, price or quantity. Tax and fee are shown at the
-          platform’s current rates; the exact amounts are fixed when the request is sent.
+          No payment now. The lab accepts or turns down each sample; you pay once for the samples it accepts. Tax and fee are
+          shown at the platform’s current rates; the exact amounts are fixed when the request is sent.
         </p>
       </PanelBody>
     </Panel>
@@ -136,49 +102,49 @@ function EstimatePanel({ lines, sampleCount, children }: {
  * Loads the buyer's auto-saved draft for this lab first, so the form opens already filled in, and
  * checks that the files it uploaded can still be used.
  */
-function BookingFormWithDraft({ lab, lines }: { lab: LabDetail; lines: readonly PublicTest[] }) {
+function BookingFormWithDraft({ lab, chosenTestIds }: { lab: LabDetail; chosenTestIds: readonly string[] }) {
   const draft = useDraft('booking_request', lab.id);
   const fileIds = useMemo(() => draftFileIds(draft.data?.data), [draft.data]);
   const files = useUsableFiles(fileIds, !draft.isPending && fileIds.length > 0);
   // Without the draft (still loading, or the API failed) the form waits, then opens empty.
   if (draft.isPending || files.pending) return <Loading />;
-  return <BookingForm lab={lab} lines={lines} draft={draft.data ?? null} usableFiles={files.usable} />;
+  return <BookingForm lab={lab} chosenTestIds={chosenTestIds} draft={draft.data ?? null} usableFiles={files.usable} />;
+}
+
+/** The first arrival date from three days on that is not one of the lab's holidays. */
+function firstOpenDate(today: string, holidays: readonly string[]): string {
+  let date = addDays(today, 3);
+  for (let i = 0; i < 60 && holidays.includes(date); i += 1) date = addDays(date, 1);
+  return date;
 }
 
 function BookingForm({
   lab,
-  lines,
+  chosenTestIds,
   draft,
   usableFiles,
 }: {
   lab: LabDetail;
-  lines: readonly PublicTest[];
+  chosenTestIds: readonly string[];
   draft: Draft | null;
   usableFiles: ReadonlySet<string>;
 }) {
   const router = useRouter();
   const { toast } = useToast();
   const today = todayInKolkata();
-  // The lab's request form for each material of the chosen tests.
-  const offers = useMemo(() => materialOffers(lab, lines), [lab, lines]);
+  // Every product of the lab, with its tests and the request form the lab asks for it.
+  const offers = useMemo(() => materialOffers(lab), [lab]);
+  const fresh = () => bookingDefaults(firstOpenDate(today, lab.holidays), initialSamples(offers, chosenTestIds));
   // Read once: later saves of the draft must not refill the form.
   const [restored, setRestored] = useState(() =>
-    draft
-      ? { ...restoreBookingDraft(bookingDefaults(addDays(today, 3), offers), draft.data, offers, today, usableFiles), savedAt: draft.updatedAt }
-      : null,
+    draft ? { ...restoreBookingDraft(fresh(), draft.data, offers, today, usableFiles), savedAt: draft.updatedAt } : null,
   );
   // Files being uploaded: the request waits for them.
   const [uploads, setUploads] = useState(0);
   const onUploading = (uploading: boolean) => setUploads((n) => n + (uploading ? 1 : -1));
   const resolver = useMemo(
-    () =>
-      bookingResolver({
-        labSiteId: lab.id,
-        scopeLineIds: lines.map((line) => line.id),
-        offers,
-        today,
-      }),
-    [lab.id, offers, lines, today],
+    () => bookingResolver({ labSiteId: lab.id, offers, sampleFieldRules: lab.sampleFieldRules, holidays: lab.holidays, today }),
+    [lab.id, lab.sampleFieldRules, lab.holidays, offers, today],
   );
   const {
     register,
@@ -190,116 +156,49 @@ function BookingForm({
     reset,
     trigger,
     formState: { errors },
-  } = useForm({ resolver, defaultValues: restored?.values ?? bookingDefaults(addDays(today, 3), offers) });
+  } = useForm({ resolver, defaultValues: restored?.values ?? fresh() });
 
-  /** The first material after `after` (then from the start) whose request form is not ready yet. */
+  /** The first sample after `after` (then from the start) that is not ready yet. */
   const nextToFill = (after: number): number | null => {
-    const needed = materialsNeedingForm(offers);
-    const forms = getValues('requestForms');
-    const open = needed.filter((i) => Object.keys(materialFormErrors(offers[i]!, forms[i])).length > 0);
+    const samples = getValues('samples');
+    const open = samples.flatMap((sample, i) =>
+      Object.keys(sampleErrors(sample, offers.find((offer) => offer.key === sample.material), lab.sampleFieldRules)).length > 0 ? [i] : [],
+    );
     return open.find((i) => i > after) ?? open[0] ?? null;
   };
-  // One material's form open at a time: the first one still to fill in.
-  const [openForm, setOpenForm] = useState<number | null>(() => nextToFill(-1));
-  const doneWithForm = async (index: number) => {
-    if (await trigger(`requestForms.${index}`)) setOpenForm(nextToFill(index));
+  // One sample open at a time: the first one still to fill in.
+  const [openSample, setOpenSample] = useState<number | null>(() => nextToFill(-1));
+  const doneWithSample = async (index: number) => {
+    if (await trigger(`samples.${index}`)) setOpenSample(nextToFill(index));
   };
 
-  const [hold, setHold] = useState<SlotHold | null>(null);
-  const [holdLapsed, setHoldLapsed] = useState(false);
-  const [slotError, setSlotError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  const holdSlot = useSlotHold();
   const forgetDraft = useForgetDraft('booking_request', lab.id);
   const create = useCreateBooking();
 
-  const [date, slotId, sampleCount, batchNo] = useWatch({
-    control,
-    name: ['requestedDate', 'slotId', 'sampleCount', 'batchNo'],
-  });
-  const dateOk = DATE.test(date) && date > today;
-  const availability = useLabSlotAvailability(lab.id, dateOk ? date : null);
-  const refetchSlots = availability.refetch;
-  const duplicate = useDuplicateBatch(lab.id, batchNo);
-
-  const dropSlot = () => {
-    setValue('slotId', '');
-    setHold(null);
-  };
-
-  // The hold ends by itself: free the choice, say so, and show what is left of the slots.
-  useEffect(() => {
-    if (!hold) return;
-    const timer = setTimeout(
-      () => {
-        setValue('slotId', '');
-        setHold(null);
-        setHoldLapsed(true);
-        void refetchSlots();
-      },
-      Math.max(0, Date.parse(hold.expiresAt) - Date.now()),
-    );
-    return () => clearTimeout(timer);
-  }, [hold, refetchSlots, setValue]);
-
-  const pickSlot = (nextSlotId: string) => {
-    setValue('slotId', nextSlotId, { shouldValidate: Boolean(errors.slotId) });
-    setHold(null);
-    setHoldLapsed(false);
-    setSlotError(null);
-    if (!nextSlotId) return;
-    holdSlot.mutate(
-      { labSiteId: lab.id, slotId: nextSlotId, date },
-      {
-        onSuccess: (made) => {
-          const current = getValues();
-          if (current.slotId === made.slotId && current.requestedDate === made.date) setHold(made);
-        },
-        onError: (error) => {
-          dropSlot();
-          setSlotError(errorMessage(error));
-        },
-      },
-    );
-  };
-
-  const submit = handleSubmit((draft) => {
-    setFormError(null);
-    create.mutate(
-      { draft, slotHoldId: hold?.holdId ?? null },
-      {
+  const submit = handleSubmit(
+    (body) => {
+      setFormError(null);
+      create.mutate(body, {
         onSuccess: (created) => {
           forgetDraft();
-          toast(
-            created.duplicateBatch
-              ? `Request sent to ${lab.name}. Batch ${created.batchNo} also has an active booking with this lab (${created.duplicateBatch.code}).`
-              : `Request sent to ${lab.name}`,
-          );
+          toast(`Request sent to ${lab.name}`);
           router.push(`/bookings/${created.id}`);
         },
         onError: (error) => {
-          if (isApiError(error) && (error.code === 'SLOT_HOLD_EXPIRED' || error.code === 'SLOT_UNAVAILABLE')) {
-            dropSlot();
-            setHoldLapsed(error.code === 'SLOT_HOLD_EXPIRED');
-            setSlotError(error.code === 'SLOT_UNAVAILABLE' ? error.message : null);
-            void refetchSlots();
-            setFormError(`${error.message} Pick a slot again, then send the request.`);
-            return;
-          }
-          setFormError(
-            applyApiError(error, setError, [...BOOKING_FIELDS, ...requestFormFieldPaths(offers)] as Path<BookingFormValues>[]),
-          );
+          const paths = bookingFieldPaths(getValues(), offers) as Path<BookingFormValues>[];
+          setFormError(applyApiError(error, (path, value) => setError(formPathOf(path) as Path<BookingFormValues>, value), paths));
         },
-      },
-    );
-  }, (invalid) => {
-    // Open the first material whose request form has a problem, so the buyer sees it.
-    const forms = (invalid.requestForms ?? []) as unknown as readonly unknown[];
-    const first = Array.from(forms).findIndex(Boolean);
-    if (first >= 0) setOpenForm(first);
-  });
+      });
+    },
+    (invalid) => {
+      // Open the first sample with a problem, so the buyer sees it.
+      const samples = (invalid.samples ?? []) as unknown as readonly unknown[];
+      const first = Array.from(samples).findIndex(Boolean);
+      if (first >= 0) setOpenSample(first);
+    },
+  );
 
-  const slots = availability.data?.slots ?? [];
   const busy = create.isPending;
   const uploading = uploads > 0;
 
@@ -316,16 +215,17 @@ function BookingForm({
     discard.mutate(undefined, {
       onSuccess: () => {
         // The draft's uploads go with it.
-        const { requestForms, documents } = getValues();
-        for (const file of [...requestForms.flatMap((form) => form.file ?? []), ...documents]) discardUpload(file.id);
-        const empty = bookingDefaults(addDays(today, 3), offers);
-        dropSlot();
+        const { samples, documents } = getValues();
+        for (const file of [...samples.flatMap((sample) => sample.requestForm.files), ...documents]) discardUpload(file.id);
+        const empty = fresh();
         reset(empty);
         autoSave.rebase(toBookingDraftData(empty, offers));
         setRestored(null);
-        setOpenForm(nextToFill(-1));
+        setOpenSample(nextToFill(-1));
       },
     });
+
+  const holidaysAhead = lab.holidays.filter((date) => date > today).slice(0, 6);
 
   return (
     <form onSubmit={submit} noValidate>
@@ -346,31 +246,30 @@ function BookingForm({
         <div>
           <Panel>
             <PanelHeader>
-              <h2>Sample details</h2>
+              <h2>Samples</h2>
+            </PanelHeader>
+            <PanelBody>
+              <SampleForms
+                control={control}
+                setValue={setValue}
+                offers={offers}
+                rules={lab.sampleFieldRules}
+                errors={errors.samples}
+                labName={lab.name}
+                disabled={busy}
+                onUploading={onUploading}
+                open={openSample}
+                onOpen={setOpenSample}
+                onDone={(index) => void doneWithSample(index)}
+              />
+            </PanelBody>
+          </Panel>
+          <Panel>
+            <PanelHeader>
+              <h2>Sending the samples</h2>
             </PanelHeader>
             <PanelBody>
               <FieldGrid>
-                <Field label="Item name" error={errors.itemName?.message}>
-                  <Input placeholder="TMT bars, 16 mm" {...register('itemName')} />
-                </Field>
-                <Field label="Material grade" optional error={errors.grade?.message}>
-                  <Input placeholder="Fe 550D" {...register('grade')} />
-                </Field>
-                <Field label="Batch or lot number" error={errors.batchNo?.message}>
-                  <Input placeholder="HT-2611-07" {...register('batchNo')} />
-                </Field>
-                <Field label="Number of samples" error={errors.sampleCount?.message}>
-                  <Input type="number" inputMode="numeric" min={1} max={MAX_SAMPLES_PER_BOOKING} {...register('sampleCount')} />
-                </Field>
-                {duplicate ? (
-                  <Banner tone="warn" flush className="col-span-full">
-                    Batch {batchNo.trim()} already has an active booking with this lab ({duplicate.code}). You can still
-                    continue.
-                  </Banner>
-                ) : null}
-                <Field label="Quantity per sample" optional className="col-span-full" error={errors.qtyPerSample?.message}>
-                  <Input placeholder={lines[0]?.minQty ?? '3 pieces × 600 mm'} {...register('qtyPerSample')} />
-                </Field>
                 <Field label="Hazard class" error={errors.hazardClass?.message}>
                   <Select {...register('hazardClass')}>
                     {HAZARD_CLASSES.map((hazard) => (
@@ -380,7 +279,7 @@ function BookingForm({
                     ))}
                   </Select>
                 </Field>
-                <Field label="How will the sample reach the lab?" error={errors.dispatchMode?.message}>
+                <Field label="How will the samples reach the lab?" error={errors.dispatchMode?.message}>
                   <Controller
                     control={control}
                     name="dispatchMode"
@@ -394,80 +293,22 @@ function BookingForm({
                     )}
                   />
                 </Field>
-                <Field label="Expected arrival at lab" error={errors.requestedDate?.message}>
-                  <Input
-                    type="date"
-                    min={addDays(today, 1)}
-                    {...register('requestedDate', {
-                      onChange: () => {
-                        dropSlot();
-                        setHoldLapsed(false);
-                        setSlotError(null);
-                      },
-                    })}
-                  />
-                </Field>
                 <Field
-                  label="Slot"
-                  hint={lab.receivingHours ? `Receiving hours: ${lab.receivingHours}` : undefined}
-                  error={
-                    slotError ??
-                    (availability.isError ? errorMessage(availability.error) : undefined) ??
-                    (dateOk && availability.data?.closed ? `The lab is closed on ${formatDate(date)}. Pick another date.` : undefined) ??
-                    (dateOk && availability.data && !availability.data.closed && slots.length === 0
-                      ? `The lab receives no samples on ${formatDate(date)}. Pick another date.`
-                      : undefined) ??
-                    errors.slotId?.message
-                  }
+                  label="Expected arrival at lab"
+                  hint={[
+                    lab.receivingHours ? `Receiving hours: ${lab.receivingHours}.` : '',
+                    holidaysAhead.length ? `Closed on ${holidaysAhead.map((date) => formatDate(date)).join(', ')}.` : '',
+                  ]
+                    .filter(Boolean)
+                    .join(' ') || undefined}
+                  error={errors.requestedDate?.message}
                 >
-                  <Select
-                    value={slotId}
-                    disabled={!dateOk || availability.isPending || holdSlot.isPending || slots.length === 0}
-                    onChange={(event) => pickSlot(event.target.value)}
-                  >
-                    <option value="">
-                      {!dateOk ? 'Pick a date first' : availability.isPending ? 'Checking the lab’s slots…' : 'Choose a slot'}
-                    </option>
-                    {slots.map((slot) => (
-                      <option key={slot.slotId} value={slot.slotId} disabled={!slot.available && slot.slotId !== slotId}>
-                        {slotText(slot)} · {slot.available || slot.slotId === slotId ? `${slot.remaining} left` : 'full'}
-                      </option>
-                    ))}
-                  </Select>
+                  <Input type="date" min={addDays(today, 1)} {...register('requestedDate')} />
                 </Field>
-                {holdSlot.isPending ? (
-                  <p className="col-span-full text-[13px] text-muted" role="status">
-                    Holding the slot…
-                  </p>
-                ) : hold ? (
-                  <HoldCountdown hold={hold} />
-                ) : holdLapsed ? (
-                  <Banner tone="warn" flush className="col-span-full">
-                    <b>Your hold on the slot has ended.</b> Choose a slot again to keep going.
-                  </Banner>
-                ) : null}
                 <Field label="Notes for the lab" optional className="col-span-full" error={errors.notes?.message}>
                   <Textarea placeholder="Specification limits, drawing number, anything the lab should know" {...register('notes')} />
                 </Field>
               </FieldGrid>
-            </PanelBody>
-          </Panel>
-          <Panel>
-            <PanelHeader>
-              <h2>Test request form</h2>
-            </PanelHeader>
-            <PanelBody>
-              <MaterialRequestForms
-                control={control}
-                offers={offers}
-                errors={errors.requestForms}
-                labName={lab.name}
-                disabled={busy}
-                onUploading={onUploading}
-                open={openForm}
-                onOpen={setOpenForm}
-                onDone={(index) => void doneWithForm(index)}
-              />
             </PanelBody>
           </Panel>
           <Panel>
@@ -495,9 +336,9 @@ function BookingForm({
             </PanelBody>
           </Panel>
         </div>
-        <EstimatePanel lines={lines} sampleCount={sampleCount}>
+        <EstimatePanel prices={samplePrices(allValues, lab.tests)}>
           <FormError>{formError}</FormError>
-          <Button variant="primary" type="submit" className="mt-[14px] w-full" disabled={busy || uploading || holdSlot.isPending}>
+          <Button variant="primary" type="submit" className="mt-[14px] w-full" disabled={busy || uploading}>
             {busy ? 'Sending…' : uploading ? 'Uploading files…' : 'Send booking request'}
           </Button>
           <div className="mt-2">
@@ -509,7 +350,7 @@ function BookingForm({
   );
 }
 
-/** "Book a test": the chosen tests of one lab, the sample details, a held slot, the documents and the estimate. */
+/** "Book a test": one lab, its samples (each with its tests and request form), arrival, documents and the estimate. */
 export function BookTestView() {
   const { id } = useParams<{ id: string }>();
   const testIds = parseTestIds(useSearchParams().get('tests'));
@@ -525,8 +366,8 @@ export function BookTestView() {
       </Panel>
     );
   }
-  const lines = selectedTests(lab.data.tests, testIds);
-  const back = labHref(lab.data.id, lines.map((line) => line.id));
+  const chosen = selectedTests(lab.data.tests, testIds).map((test) => test.id);
+  const back = labHref(lab.data.id, chosen);
   return (
     <>
       <ButtonLink href={back} variant="link">
@@ -538,10 +379,6 @@ export function BookTestView() {
             The lab page says why.
           </EmptyState>
         </Panel>
-      ) : lines.length === 0 ? (
-        <Panel className="mt-3">
-          <EmptyState title="Pick at least one test." action={<ButtonLink href={back}>Back to {lab.data.name}</ButtonLink>} />
-        </Panel>
       ) : (
         <>
           <PageHeader
@@ -549,7 +386,7 @@ export function BookTestView() {
             title="Book a test"
             sub={`${lab.data.name} gets your request and replies within its working hours. You pay only after the lab accepts.`}
           />
-          <BookingFormWithDraft lab={lab.data} lines={lines} />
+          <BookingFormWithDraft lab={lab.data} chosenTestIds={chosen} />
         </>
       )}
     </>

@@ -18,6 +18,7 @@ import {
   Td,
   Th,
 } from '@/components/ui';
+import { samplesText } from '@/features/booking/labels';
 import { errorMessage } from '@/lib/forms';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { CloseDisputeDialog } from './DisputeDialogs';
@@ -86,7 +87,7 @@ export function AdminDisputesView() {
                         {dispute.booking.code}
                       </Link>
                       <div className="text-[13px] text-muted">
-                        {dispute.booking.itemName} · batch {dispute.booking.batchNo}
+                        {samplesText(dispute.booking.sampleNames)}
                       </div>
                     </Td>
                     <Td className="min-w-[160px]">

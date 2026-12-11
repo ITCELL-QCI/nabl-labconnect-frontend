@@ -5,7 +5,7 @@ import type {
   CreateLabTestBody,
   SetLabBankAccountBody,
   SetLabHolidaysBody,
-  SetLabSlotsBody,
+  SampleFieldRules,
   SetRequestFormSettingsBody,
   UpdateLabProfileBody,
   UpdateLabTestBody,
@@ -18,7 +18,6 @@ const keys = {
   tests: ['lab', 'tests'] as const,
   testsPage: (page: number, classified?: boolean) => ['lab', 'tests', page, classified ?? 'all'] as const,
   unclassifiedCount: ['lab', 'tests', 'unclassified-count'] as const,
-  slots: ['lab', 'slots'] as const,
   holidays: ['lab', 'holidays'] as const,
   bankAccount: ['lab', 'bank-account'] as const,
 };
@@ -105,19 +104,16 @@ export function useDeleteLabTest() {
   });
 }
 
-/* ---------- slots and holidays ---------- */
-
-export function useLabSlots() {
-  return useQuery({ queryKey: keys.slots, queryFn: () => callApi('labSlotsGet') });
-}
-
-export function useSetLabSlots() {
+/** Which sample fields buyers must fill in. The answer is the fresh profile. */
+export function useSetSampleFieldRules() {
   const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (body: SetLabSlotsBody) => callApi('labSlotsSet', { body }),
-    onSuccess: (slots) => queryClient.setQueryData(keys.slots, slots),
+    mutationFn: (body: SampleFieldRules) => callApi('labSampleFieldsSet', { body }),
+    onSuccess: (profile) => queryClient.setQueryData(keys.profile, profile),
   });
 }
+
+/* ---------- holidays ---------- */
 
 export function useLabHolidays() {
   return useQuery({ queryKey: keys.holidays, queryFn: () => callApi('labHolidaysGet') });

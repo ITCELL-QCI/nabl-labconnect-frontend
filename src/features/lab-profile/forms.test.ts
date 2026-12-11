@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { createLabTestBodySchema, updateLabTestBodySchema, type LabSlot, type LabTest } from '@/contract';
+import { createLabTestBodySchema, updateLabTestBodySchema, type LabTest } from '@/contract';
 import { messageAt as message, resolve } from '@/lib/form-testing';
 import {
   bankAccountResolver,
@@ -7,8 +7,6 @@ import {
   labDetailsResolver,
   labTestDefaults,
   labTestResolver,
-  slotsDefaults,
-  slotsResolver,
   labTestUpdateResolver,
   toLabTestBody,
   toLabTestUpdateBody,
@@ -175,58 +173,6 @@ describe('bank account form', () => {
     expect(message(errors, 'holderName')).toBe('Required');
     expect(message(errors, 'accountNo')).toBe('Expected 9 to 18 digits');
     expect(message(errors, 'ifsc')).toBe('Expected an 11-character IFSC');
-  });
-});
-
-describe('weekly slots form', () => {
-  const saved: LabSlot[] = [
-    { id: '0b8f5a0e-6f0f-4d5e-9d53-0d6f1f7f3a11', weekday: 1, label: 'morning', startTime: '09:00', endTime: '12:30', capacity: 6 },
-    { id: '0b8f5a0e-6f0f-4d5e-9d53-0d6f1f7f3a12', weekday: 6, label: 'afternoon', startTime: '14:00', endTime: '17:00', capacity: 2 },
-  ];
-
-  it('lays the saved slots out on a fixed grid of 14 cells, Monday first', () => {
-    const { cells } = slotsDefaults(saved);
-    expect(cells).toHaveLength(14);
-    expect(cells[0]).toEqual({ weekday: 1, label: 'morning', open: true, startTime: '09:00', endTime: '12:30', capacity: '6' });
-    expect(cells[1]).toMatchObject({ weekday: 1, label: 'afternoon', open: false });
-    expect(cells[11]).toMatchObject({ weekday: 6, label: 'afternoon', open: true, capacity: '2' });
-    expect(cells[12]).toMatchObject({ weekday: 0, label: 'morning', open: false });
-  });
-
-  it('sends only the open cells', async () => {
-    const { values, errors } = await resolve(slotsResolver, slotsDefaults(saved));
-    expect(errors).toEqual({});
-    expect(values).toEqual({
-      slots: [
-        { weekday: 1, label: 'morning', startTime: '09:00', endTime: '12:30', capacity: 6 },
-        { weekday: 6, label: 'afternoon', startTime: '14:00', endTime: '17:00', capacity: 2 },
-      ],
-    });
-  });
-
-  it('sends an empty pattern when every cell is closed', async () => {
-    expect((await resolve(slotsResolver, slotsDefaults([]))).values).toEqual({ slots: [] });
-  });
-
-  it('shows a message under the cell that caused it, not under its position in the body', async () => {
-    const form = slotsDefaults(saved);
-    // Cell 11 is the second slot of the body (slots.1): it ends before it starts.
-    form.cells[11] = { ...form.cells[11]!, startTime: '17:00', endTime: '14:00' };
-    const { errors } = await resolve(slotsResolver, form);
-    expect(message(errors, 'cells.11.endTime')).toBe('endTime must be after startTime');
-    expect(message(errors, 'cells.0.endTime')).toBeUndefined();
-    expect(message(errors, 'cells.1.endTime')).toBeUndefined();
-
-    form.cells[11] = { ...form.cells[11]!, capacity: '' };
-    expect(message((await resolve(slotsResolver, form)).errors, 'cells.11.capacity')).toBe('Required');
-    form.cells[11] = { ...form.cells[11]!, capacity: '1001' };
-    expect(message((await resolve(slotsResolver, form)).errors, 'cells.11.capacity')).toBe('Must be 1000 or less');
-  });
-
-  it('ignores what is typed in a closed cell', async () => {
-    const form = slotsDefaults(saved);
-    form.cells[3] = { ...form.cells[3]!, open: false, startTime: '', endTime: '', capacity: 'x' };
-    expect((await resolve(slotsResolver, form)).errors).toEqual({});
   });
 });
 

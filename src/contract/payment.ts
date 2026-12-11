@@ -19,7 +19,6 @@ import {
   refundStatusSchema,
   refundTriggerSchema,
   signedLinkSchema,
-  signedPaiseSchema,
   timestampSchema,
 } from './common';
 import { WEBHOOK_EVENT_STATUSES } from './enums';
@@ -35,12 +34,9 @@ import { WEBHOOK_EVENT_STATUSES } from './enums';
  * The buyer never receives them: the keys are absent, not null.
  */
 export const priceBreakdownSchema = z.object({
-  /** Sum of the line prices: all tests on one sample. */
-  unitSumPaise: paiseSchema,
-  sampleCount: z.int().min(1),
-  /** The accepted counter's adjustment for the whole booking; 0 without one. May be negative. */
-  priceAdjustmentPaise: signedPaiseSchema,
-  /** `unitSum × sampleCount + priceAdjustment`. */
+  /** How many samples the amounts cover: all of them until the lab decides, then the accepted ones. */
+  sampleCount: z.int().min(0),
+  /** The price of every test of those samples. */
   testsPaise: paiseSchema,
   gstRateBps: bpsSchema,
   gstPaise: paiseSchema,

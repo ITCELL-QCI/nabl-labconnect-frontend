@@ -9,14 +9,13 @@ import { BOOKING_STATUS_META, isExitStatus, type NextActionTone } from '@/compon
 import type { IconName } from '@/components/ui';
 import { formatDate, formatDateTime, formatINR, plural, timeLeft, type DateInput } from '@/lib/format';
 import { DISPUTE_REASON_LABEL } from '@/features/disputes/forms';
-import { CANCELLED_BY_LABEL, HAZARD_LABEL, REJECT_REASON_LABEL, slotText } from './labels';
+import { CANCELLED_BY_LABEL, HAZARD_LABEL, REJECT_REASON_LABEL, sampleTitle, samplesText } from './labels';
 
-/** Actions run by the shared dialogs of `ActionDialogs.tsx` (request, decision, counter, cancel before payment). */
+/** Actions run by the shared dialogs of `ActionDialogs.tsx` (request, decision, old counters, cancel before payment). */
 export const WIRED_ACTIONS = [
   'withdraw',
   'cancel',
   'accept',
-  'counter',
   'reject',
   'accept_counter',
   'decline_counter',
@@ -63,7 +62,6 @@ export const REQUIRED_ACTION: Record<UiAction, BookingAction | null> = {
   withdraw: 'withdraw',
   cancel: 'cancel',
   accept: 'accept',
-  counter: 'counter',
   reject: 'reject',
   accept_counter: 'accept_counter',
   decline_counter: 'decline_counter',
@@ -136,6 +134,24 @@ export function counterSummary(counter: NonNullable<BookingDetail['counter']>): 
   return parts.join(' · ');
 }
 
+/** The samples that go on after the lab's review: accepted at review, or anything after it. */
+export function liveSamples(booking: Pick<BookingDetail, 'samples'>): BookingDetail['samples'] {
+  return booking.samples.filter((sample) => sample.status !== 'rejected' && sample.status !== 'requested');
+}
+
+/** "2 samples (TMT bars, 16 mm + 1 more)", or "the sample (TMT bars, 16 mm)" for one. */
+function samplesPhrase(samples: readonly { name: string }[]): string {
+  const names = samples.map((sample) => sample.name);
+  return names.length === 1 ? `1 sample (${names[0]})` : `${plural(names.length, 'sample')} (${samplesText(names)})`;
+}
+
+/** "TMT bars, 16 mm: Intake found: seal broken." for each sample waiting on the buyer's consent. */
+export function deviationLines(booking: Pick<BookingDetail, 'samples'>): string[] {
+  return booking.samples
+    .filter((sample) => sample.status === 'deviation')
+    .map((sample) => sentence(`${sampleTitle(sample)}: ${sample.intake?.note ?? 'deviation found at intake'}`));
+}
+
 function currentReport(booking: BookingDetail) {
   return booking.reports.find((report) => report.status === 'released') ?? null;
 }
@@ -199,7 +215,6 @@ function buyerAction(booking: BookingDetail, now: number): Omit<NextAction, 'but
         lines: [
           counter ? counterSummary(counter) : '',
           counter ? `“${counter.note}”` : '',
-          counter ? `New total: ${formatINR(counter.proposedPrice.totalPaise)}.` : '',
           left ? `Reply within ${left}.` : 'The time to reply has passed. The request expires shortly.',
         ].filter(Boolean),
         buttons: [
@@ -208,24 +223,32 @@ function buyerAction(booking: BookingDetail, now: number): Omit<NextAction, 'but
         ],
       };
     }
-    case 'ACCEPTED':
+    case 'ACCEPTED': {
+      const rejected = booking.samples.filter((sample) => sample.status === 'rejected');
       return {
         tone: 'action',
         title: `Pay ${formatINR(booking.price.totalPaise)} to confirm`,
         lines: [
-          `${lab} accepted. Pay by ${formatDateTime(booking.deadlines.payBy)} (${timeLeft(booking.deadlines.payBy, now)}) or the slot is released. Your money is held until the report is released.`,
+          `${lab} accepted${rejected.length ? ` ${liveSamples(booking).length} of ${booking.samples.length} samples` : ''}. Pay by ${formatDateTime(booking.deadlines.payBy)} (${timeLeft(booking.deadlines.payBy, now)}) or the booking is cancelled. Your money is held until the reports are released.`,
+          ...rejected.map((sample) =>
+            sentence(
+              `Not accepted: ${sampleTitle(sample)}${sample.rejectReason ? ` (${REJECT_REASON_LABEL[sample.rejectReason].toLowerCase()}${sample.rejectNote ? `: ${sample.rejectNote}` : ''})` : ''}. You don’t pay for it`,
+            ),
+          ),
         ],
         buttons: [
           { action: 'pay', label: 'Pay now', variant: 'primary' },
           { action: 'cancel', label: 'Cancel booking' },
         ],
       };
-    case 'PAID':
+    }
+    case 'PAID': {
+      const count = liveSamples(booking).length;
       return {
         tone: 'action',
-        title: 'Print the sample slips and send the sample',
+        title: count === 1 ? 'Print the sample slip and send the sample' : 'Print the sample slips and send the samples',
         lines: [
-          `Attach one slip to each of the ${plural(booking.sampleCount, 'container')}, then record how you sent it. Due at the lab on ${formatDate(booking.requestedDate)}.`,
+          `${count === 1 ? 'Attach the slip to the container' : `Attach one slip to each of the ${plural(count, 'container')}`}, then record how you sent ${count === 1 ? 'it' : 'them'}. Due at the lab on ${formatDate(booking.requestedDate)}.`,
         ],
         buttons: [
           { action: 'view_slips', label: 'Print sample slips', icon: 'print' },
@@ -233,16 +256,17 @@ function buyerAction(booking: BookingDetail, now: number): Omit<NextAction, 'but
           { action: 'cancel_paid', label: 'Cancel booking', variant: 'danger' },
         ],
       };
+    }
     case 'SHIPPED':
     case 'AWAITING_DROP': {
       const late = flags.includes('not_arrived');
       return {
         tone: late ? 'bad' : 'calm',
-        title: booking.status === 'SHIPPED' ? 'On its way to the lab' : 'Drop the sample at the lab',
+        title: booking.status === 'SHIPPED' ? 'On its way to the lab' : 'Drop the samples at the lab',
         lines: [
           late
             ? 'The lab hasn’t received it yet. Check with your courier or correct the AWB.'
-            : `The lab checks it in against this booking when it arrives (${formatDate(booking.dispatch?.expectedArrival ?? booking.requestedDate)}).`,
+            : `The lab checks the samples in against this booking when they arrive (${formatDate(booking.dispatch?.expectedArrival ?? booking.requestedDate)}).`,
         ],
         buttons: [
           { action: 'view_slips', label: 'View sample slips' },
@@ -255,26 +279,32 @@ function buyerAction(booking: BookingDetail, now: number): Omit<NextAction, 'but
         tone: 'action',
         title: 'The lab needs your consent',
         lines: [
-          booking.intake?.note ? sentence(booking.intake.note) : '',
-          'If you agree, testing continues and the report notes the deviation. If you decline, the sample is rejected and you get your payment back less the intake handling fee.',
-        ].filter(Boolean),
+          ...deviationLines(booking),
+          'Choose the samples to test anyway; their reports note the deviation. The samples you don’t choose are not tested and are refunded in full.',
+        ],
         buttons: [
-          { action: 'consent_deviation', label: 'Agree and continue', variant: 'primary' },
-          { action: 'decline_deviation', label: 'Decline and get refund', variant: 'danger' },
+          { action: 'consent_deviation', label: 'Choose samples to test', variant: 'primary' },
+          { action: 'decline_deviation', label: 'Decline all and get refund', variant: 'danger' },
         ],
       };
-    case 'IN_TESTING':
+    case 'IN_TESTING': {
+      const released = booking.samples.filter((sample) => sample.status === 'released').length;
+      const tested = released + booking.samples.filter((sample) => sample.status === 'in_testing').length;
       return {
-        tone: 'calm',
+        tone: released ? 'action' : 'calm',
         title: 'Testing in progress',
-        lines: [booking.deadlines.reportDueDate ? `Report expected by ${formatDate(booking.deadlines.reportDueDate)}.` : ''].filter(Boolean),
+        lines: [
+          released ? `${released} of ${tested} reports released. Open them under Reports below.` : '',
+          booking.deadlines.reportDueDate ? `Reports expected by ${formatDate(booking.deadlines.reportDueDate)}.` : '',
+        ].filter(Boolean),
         buttons: [],
       };
+    }
     case 'RELEASED': {
       const report = currentReport(booking);
       return {
         tone: 'action',
-        title: 'Your report is ready',
+        title: booking.reports.filter((report) => report.status === 'released').length > 1 ? 'Your reports are ready' : 'Your report is ready',
         lines: [
           `${report ? `Released on ${formatDate(report.releasedAt)}, ULR ${report.ulr}. ` : ''}Raise a dispute until ${formatDate(booking.deadlines.disputeUntil)} if something looks wrong.`,
         ],
@@ -320,20 +350,13 @@ function labAction(booking: BookingDetail, now: number): Omit<NextAction, 'butto
         tone: 'action',
         title: left ? `Reply within ${left}` : 'The time to reply has passed',
         lines: [
-          `${booking.buyer.orgName} wants ${plural(booking.lines.length, 'test')} on ${plural(booking.sampleCount, 'sample')} of batch ${booking.batchNo}, arriving ${formatDate(booking.requestedDate)} (${slotText(booking.slot)}).${booking.hazardClass !== 'none' ? ` Hazard: ${HAZARD_LABEL[booking.hazardClass]}.` : ''}`,
-          unpriced
-            ? 'This request includes a “price on request” test. Propose changes to set its price; the booking can be accepted only once every test has one.'
-            : '',
+          `${booking.buyer.orgName} wants ${plural(booking.lines.length, 'test')} on ${samplesPhrase(booking.samples)}, arriving ${formatDate(booking.requestedDate)}.${booking.hazardClass !== 'none' ? ` Hazard: ${HAZARD_LABEL[booking.hazardClass]}.` : ''}`,
+          'Accept or reject each sample. A rejected sample drops out of the price.',
+          unpriced ? 'Some tests are “price on request”: type their price when you accept.' : '',
         ].filter(Boolean),
         buttons: [
-          {
-            action: 'accept',
-            label: 'Accept',
-            variant: 'primary',
-            disabledReason: unpriced ? 'Set the price with “Propose changes” first' : undefined,
-          },
-          { action: 'counter', label: 'Propose changes' },
-          { action: 'reject', label: 'Reject', variant: 'danger' },
+          { action: 'accept', label: 'Review and accept', variant: 'primary' },
+          { action: 'reject', label: 'Reject request', variant: 'danger' },
         ],
       };
     }
@@ -361,9 +384,11 @@ function labAction(booking: BookingDetail, now: number): Omit<NextAction, 'butto
       return {
         tone: 'calm',
         title: 'Payment received',
-        lines: [`The buyer is sending the sample${dispatchPhrase(booking)}. Check it in under Sample intake when it arrives.`],
+        lines: [
+          `The buyer is sending ${samplesPhrase(liveSamples(booking))}${dispatchPhrase(booking)}. Check them in under Sample intake when they arrive.`,
+        ],
         buttons: [
-          { action: 'check_in', label: 'Check in sample', variant: 'primary', icon: 'box' },
+          { action: 'check_in', label: 'Check in samples', variant: 'primary', icon: 'box' },
           { action: 'lab_cancel', label: 'Cancel and refund buyer', variant: 'danger' },
         ],
       };
@@ -371,18 +396,22 @@ function labAction(booking: BookingDetail, now: number): Omit<NextAction, 'butto
       return {
         tone: 'calm',
         title: 'Waiting for the buyer’s consent',
-        lines: [booking.intake?.note ? sentence(booking.intake.note) : 'The buyer has been asked to agree to the deviation.'],
+        lines: [...deviationLines(booking), 'The buyer has been asked to agree to the deviation.'],
         buttons: [],
       };
-    case 'IN_TESTING':
+    case 'IN_TESTING': {
+      const testing = booking.samples.filter((sample) => sample.status === 'in_testing').length;
+      const released = booking.samples.filter((sample) => sample.status === 'released').length;
       return {
         tone: 'action',
-        title: 'Upload the report',
+        title: testing === 1 && !released ? 'Upload the report' : 'Upload the reports',
         lines: [
-          `${booking.deadlines.reportDueDate ? `Report due by ${formatDate(booking.deadlines.reportDueDate)}. ` : ''}Upload your signed PDF with its ULR, then release it to the buyer.`,
-        ],
-        buttons: [{ action: 'upload_report', label: 'Upload report', variant: 'primary', icon: 'flask' }],
+          `${booking.deadlines.reportDueDate ? `Reports due by ${formatDate(booking.deadlines.reportDueDate)}. ` : ''}Upload one signed PDF with its ULR for each sample, then release them to the buyer.`,
+          released ? `${released} of ${released + testing} samples released.` : '',
+        ].filter(Boolean),
+        buttons: [{ action: 'upload_report', label: 'Upload or release reports', variant: 'primary', icon: 'flask' }],
       };
+    }
     case 'RELEASED':
     case 'CLOSED': {
       const report = currentReport(booking);
@@ -465,7 +494,12 @@ export function nextLine(item: BookingListItem, role: Role, now: number): string
     case 'ACCEPTED':
       return role === 'buyer' ? `Pay by ${formatDateTime(deadlines.payBy)}` : `Payment due ${formatDateTime(deadlines.payBy)}`;
     case 'PAID':
-      return role === 'buyer' ? `Send the sample by ${formatDate(item.requestedDate)}` : `Sample due ${formatDate(item.requestedDate)}`;
+    {
+      const many = item.samples.filter((sample) => sample.status === 'accepted').length > 1;
+      return role === 'buyer'
+        ? `Send the ${many ? 'samples' : 'sample'} by ${formatDate(item.requestedDate)}`
+        : `${many ? 'Samples' : 'Sample'} due ${formatDate(item.requestedDate)}`;
+    }
     case 'SHIPPED':
       return `${[item.dispatch?.courierName, item.dispatch?.awbNo].filter(Boolean).join(' ') || 'Courier'}, due ${formatDate(item.dispatch?.expectedArrival ?? item.requestedDate)}`;
     case 'AWAITING_DROP':

@@ -1,5 +1,6 @@
 /**
- * What a cancellation or a declined deviation will pay back, shown before the person confirms.
+ * What a cancellation will pay back, shown before the person confirms. (A sample rejected at intake
+ * or declined after a deviation is refunded in full: its own total.)
  * The amounts come from the contract's `computeRefund` (PLAN A5) with the rates stored on the
  * booking (the live rates only stand in when an older answer lacks them), so the preview equals
  * the refund the API creates.
@@ -82,11 +83,6 @@ export function cancelRefundPreview(booking: Payable, role: Role, rates: RefundR
   if (!booking.payment) return null;
   const trigger = refundTriggerFor(booking.status, 'cancel', role);
   return trigger ? preview(trigger, booking.price.totalPaise, bookingRefundRates(booking.price, rates)) : null;
-}
-
-/** The refund when the buyer declines a deviation, or the lab rejects the sample: total less the intake handling fee. */
-export function intakeRejectionPreview(booking: Pick<Payable, 'price'>, rates: RefundRates): RefundPreview {
-  return preview('intake_rejected', booking.price.totalPaise, bookingRefundRates(booking.price, rates));
 }
 
 const FEE_NAME: Record<RefundTrigger, string> = {

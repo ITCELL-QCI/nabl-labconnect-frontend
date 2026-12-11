@@ -19,11 +19,9 @@ import {
   pageQuerySchema,
   paginated,
   paiseSchema,
-  slotLabelSchema,
-  timeOfDaySchema,
 } from './common';
 import { requestFormFieldsSchema } from './request-form';
-import { labTestSchema } from './lab-profile';
+import { labTestSchema, sampleFieldRulesSchema } from './lab-profile';
 
 export const LAB_SEARCH_SORTS = ['best', 'price', 'tat', 'distance'] as const;
 export type LabSearchSort = (typeof LAB_SEARCH_SORTS)[number];
@@ -172,34 +170,10 @@ export const labDetailSchema = labSummarySchema.extend({
   tests: z.array(publicTestSchema),
   /** The request form of each material of `tests`, in the order the materials first appear there. */
   materialForms: z.array(materialFormSchema),
+  /** Which sample fields the booking form must require. */
+  sampleFieldRules: sampleFieldRulesSchema,
+  /** The lab's holidays from today on (`YYYY-MM-DD`): not offered as arrival dates. */
+  holidays: z.array(dateSchema),
 });
 export type LabDetail = z.infer<typeof labDetailSchema>;
 
-/** `GET /labs/:id/slots` query. */
-export const labSlotAvailabilityQuerySchema = z.object({
-  date: dateSchema,
-});
-export type LabSlotAvailabilityQuery = z.infer<typeof labSlotAvailabilityQuerySchema>;
-
-/**
- * `GET /labs/:id/slots?date=` response: the lab's slots on that date with what is
- * left. `remaining` already subtracts bookings and other buyers' live holds.
- */
-export const labSlotAvailabilitySchema = z.object({
-  labSiteId: idSchema,
-  date: dateSchema,
-  /** The date is one of the lab's holidays, or in the past: `slots` is then empty. */
-  closed: z.boolean(),
-  slots: z.array(
-    z.object({
-      slotId: idSchema,
-      label: slotLabelSchema,
-      startTime: timeOfDaySchema,
-      endTime: timeOfDaySchema,
-      capacity: z.int().min(0),
-      remaining: z.int().min(0),
-      available: z.boolean(),
-    }),
-  ),
-});
-export type LabSlotAvailability = z.infer<typeof labSlotAvailabilitySchema>;

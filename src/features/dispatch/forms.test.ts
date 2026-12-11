@@ -14,10 +14,8 @@ import { packingInstructions, slipProps } from './slips';
 const booking = { dispatchMode: 'courier' as const, requestedDate: '2026-12-08' };
 
 describe('record dispatch form', () => {
-  it('starts with count and batch empty, the booked mode and the booked date', () => {
+  it('starts with the booked mode and the booked date', () => {
     expect(dispatchDefaults(booking, '2026-12-03')).toEqual({
-      confirmedCount: '',
-      confirmedBatchNo: '',
       mode: 'courier',
       courierName: '',
       awbNo: '',
@@ -28,8 +26,6 @@ describe('record dispatch form', () => {
 
   const courier: DispatchFormValues = {
     ...dispatchDefaults(booking, '2026-12-03'),
-    confirmedCount: '3',
-    confirmedBatchNo: ' HT-2611-07 ',
     courierName: 'Blue Dart',
     awbNo: '81234567890',
   };
@@ -38,8 +34,6 @@ describe('record dispatch form', () => {
     const { values, errors } = await resolve(dispatchResolver, courier);
     expect(errors).toEqual({});
     expect(values).toEqual({
-      confirmedCount: 3,
-      confirmedBatchNo: 'HT-2611-07',
       mode: 'courier',
       courierName: 'Blue Dart',
       awbNo: '81234567890',
@@ -56,9 +50,9 @@ describe('record dispatch form', () => {
     expect((inPerson.values as { courierName?: string }).courierName).toBeUndefined();
   });
 
-  it('asks for the count', async () => {
-    const { errors } = await resolve(dispatchResolver, { ...courier, confirmedCount: '' });
-    expect(messageAt(errors, 'confirmedCount')).toBe('Required');
+  it('asks for the arrival date', async () => {
+    const { errors } = await resolve(dispatchResolver, { ...courier, expectedArrival: '' });
+    expect(messageAt(errors, 'expectedArrival')).toBeTruthy();
   });
 });
 
@@ -88,15 +82,27 @@ describe('sample slips', () => {
   const data: SampleSlips = {
     bookingId: '00000000-0000-4000-8000-000000000001',
     bookingCode: 'LS-24811',
-    itemName: 'TMT bars, 16 mm',
-    grade: 'Fe 500D',
-    batchNo: 'HT-2611-07',
     hazardClass: 'none',
-    tests: ['Tensile strength', 'Bend test'],
     deliverTo: { labName: 'Sigma Labs', address: 'Plot 4, Pune', receivingHours: 'Mon to Sat, 10 am to 6 pm' },
     slips: [
-      { sampleId: '00000000-0000-4000-8000-000000000003', seq: 2, sampleRef: 'LS-24811-S2' },
-      { sampleId: '00000000-0000-4000-8000-000000000002', seq: 1, sampleRef: 'LS-24811-S1' },
+      {
+        sampleId: '00000000-0000-4000-8000-000000000003',
+        seq: 2,
+        sampleRef: 'LS-24811-S2',
+        name: 'MS plate, 10 mm',
+        grade: null,
+        quantity: null,
+        tests: ['Chemical composition'],
+      },
+      {
+        sampleId: '00000000-0000-4000-8000-000000000002',
+        seq: 1,
+        sampleRef: 'LS-24811-S1',
+        name: 'TMT bars, 16 mm',
+        grade: 'Fe 500D',
+        quantity: '3 pieces × 600 mm',
+        tests: ['Tensile strength', 'Bend test'],
+      },
     ],
   };
 
@@ -108,12 +114,13 @@ describe('sample slips', () => {
       sampleRef: 'LS-24811-S1',
       index: 1,
       count: 2,
-      batch: 'HT-2611-07',
       item: 'TMT bars, 16 mm, Fe 500D',
+      quantity: '3 pieces × 600 mm',
       tests: ['Tensile strength', 'Bend test'],
       deliverTo: { name: 'Sigma Labs', address: 'Plot 4, Pune', hours: 'Mon to Sat, 10 am to 6 pm' },
       hazard: 'None',
     });
+    expect(slips[1]).toMatchObject({ item: 'MS plate, 10 mm', quantity: null, tests: ['Chemical composition'] });
   });
 
   it('adds a hazard line to the packing instructions only for a hazardous sample', () => {

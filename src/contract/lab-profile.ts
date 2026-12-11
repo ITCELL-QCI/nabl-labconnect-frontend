@@ -3,7 +3,7 @@
 
 /**
  * The lab's own profile: details, request form template, tests and prices,
- * slots, holidays and bank account. Every endpoint is scoped to the caller's lab site.
+ * required sample fields, holidays and bank account. Every endpoint is scoped to the caller's lab site.
  */
 import { z } from 'zod';
 import { nablProductSchema } from './nabl';
@@ -21,8 +21,6 @@ import {
   pincodeSchema,
   queryBooleanSchema,
   shortTextSchema,
-  slotLabelSchema,
-  timeOfDaySchema,
   timestampSchema,
 } from './common';
 import { BOOKABILITY_ISSUES } from './enums';
@@ -56,6 +54,22 @@ export const labMaterialSchema = z.object({
 });
 export type LabMaterial = z.infer<typeof labMaterialSchema>;
 
+/* ---------- sample fields ---------- */
+
+/** The sample fields a lab may make required. A sample's name is always required. */
+export const SAMPLE_FIELD_KEYS = ['grade', 'quantity'] as const;
+export type SampleFieldKey = (typeof SAMPLE_FIELD_KEYS)[number];
+
+/**
+ * Which sample fields buyers must fill in when booking this lab. Both are optional until the lab
+ * says otherwise. `PUT /lab/sample-fields` takes it and answers with the profile.
+ */
+export const sampleFieldRulesSchema = z.object({
+  grade: z.enum(['required', 'optional']).default('optional'),
+  quantity: z.enum(['required', 'optional']).default('optional'),
+});
+export type SampleFieldRules = z.infer<typeof sampleFieldRulesSchema>;
+
 /** `GET /lab/profile` response; also returned by `PATCH /lab/profile` and `PUT /lab/request-form/settings`. */
 export const labProfileSchema = z.object({
   id: idSchema,
@@ -72,6 +86,7 @@ export const labProfileSchema = z.object({
   /** Free text shown to buyers and printed on sample slips, e.g. "Mon to Sat, 9:30 am to 6 pm". */
   receivingHours: z.string(),
   acceptingBookings: z.boolean(),
+  sampleFieldRules: sampleFieldRulesSchema,
   /**
    * The materials of the lab's active tests, plus any with a saved form but no active test, in the
    * order the lab added them. Each has its own request form; a new material starts on the default
@@ -227,56 +242,6 @@ export const updateLabTestBodySchema = z
   });
 export type UpdateLabTestBody = z.infer<typeof updateLabTestBodySchema>;
 
-/* ---------- slots ---------- */
-
-/** Weekday number: 0 is Sunday, 6 is Saturday (as JavaScript's `Date#getDay`). */
-export const weekdaySchema = z.int().min(0).max(6);
-
-export const labSlotInputSchema = z
-  .object({
-    weekday: weekdaySchema,
-    label: slotLabelSchema,
-    startTime: timeOfDaySchema,
-    endTime: timeOfDaySchema,
-    /** Bookings the lab takes in this slot on one day. 0 closes the slot. */
-    capacity: z.int().min(0).max(1000),
-  })
-  .refine((v) => v.startTime < v.endTime, { message: 'endTime must be after startTime', path: ['endTime'] });
-export type LabSlotInput = z.infer<typeof labSlotInputSchema>;
-
-export const labSlotSchema = z.object({
-  id: idSchema,
-  weekday: weekdaySchema,
-  label: slotLabelSchema,
-  startTime: timeOfDaySchema,
-  endTime: timeOfDaySchema,
-  capacity: z.int().min(0),
-});
-export type LabSlot = z.infer<typeof labSlotSchema>;
-
-/**
- * `GET /lab/slots` and `PUT /lab/slots` response. The whole weekly pattern, not a
- * page: a lab has at most 14 slots (two labels on seven weekdays).
- */
-export const labSlotsSchema = z.object({
-  slots: z.array(labSlotSchema),
-});
-export type LabSlots = z.infer<typeof labSlotsSchema>;
-
-/**
- * `PUT /lab/slots`: replaces the weekly pattern. One entry per (weekday, label)
- * at most. A (weekday, label) that is left out is removed; existing bookings in
- * it are not affected.
- */
-export const setLabSlotsBodySchema = z.object({
-  slots: z
-    .array(labSlotInputSchema)
-    .max(14)
-    .refine((slots) => new Set(slots.map((s) => `${s.weekday}:${s.label}`)).size === slots.length, {
-      message: 'Only one slot per weekday and label',
-    }),
-});
-export type SetLabSlotsBody = z.infer<typeof setLabSlotsBodySchema>;
 
 /* ---------- holidays ---------- */
 

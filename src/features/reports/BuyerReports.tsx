@@ -2,12 +2,20 @@
 
 import Link from 'next/link';
 import { useState } from 'react';
+import type { BookingListItem, ReportBrief } from '@/contract';
 import { Button, Chip, EmptyState, ErrorState, Icon, Loading, PageHeader, Pager, Panel, Table, Td, Th } from '@/components/ui';
 import { BOOKINGS_PAGE_SIZE, useBookings } from '@/features/booking/hooks';
+import { samplesText } from '@/features/booking/labels';
 import { errorMessage } from '@/lib/forms';
 import { formatDate } from '@/lib/format';
 import { coverageLabel } from './coverage';
 import { useOpenReport } from './hooks';
+
+/** The sample a report covers, by name; every sample's name for an older whole-booking report. */
+function sampleOf(item: Pick<BookingListItem, 'samples'>, report: Pick<ReportBrief, 'sampleRef'>): string {
+  const sample = item.samples.find((entry) => entry.sampleRef === report.sampleRef);
+  return sample ? sample.name : samplesText(item.samples.map((entry) => entry.name));
+}
 
 /**
  * The buyer's Reports page: every current released report of the organisation, newest booking
@@ -40,7 +48,7 @@ export function BuyerReports() {
               <thead>
                 <tr>
                   <Th>ULR</Th>
-                  <Th>Item and batch</Th>
+                  <Th>Sample</Th>
                   <Th>Lab</Th>
                   <Th>Issued</Th>
                   <Th>
@@ -57,9 +65,8 @@ export function BuyerReports() {
                       <div className="text-[13px] text-muted">{coverageLabel(report)}</div>
                     </Td>
                     <Td>
-                      {item.itemName}
+                      {sampleOf(item, report)}
                       <div className="text-[13px] text-muted">
-                        {item.batchNo} ·{' '}
                         <Link href={`/bookings/${item.id}`} className="hover:underline">
                           {item.code}
                         </Link>

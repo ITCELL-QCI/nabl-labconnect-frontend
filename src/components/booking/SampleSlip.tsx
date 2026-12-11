@@ -10,8 +10,10 @@ export interface SampleSlipProps {
   /** 1-based position of this sample. */
   index: number;
   count: number;
-  batch: string;
+  /** The sample's name with its grade, e.g. "TMT bars, Fe 500D". */
   item: string;
+  /** As the buyer typed it, e.g. "3 pieces × 600 mm"; left out when not given. */
+  quantity?: string | null;
   tests: readonly string[];
   deliverTo: { name: string; address: string; hours: string };
   hazard: string;
@@ -19,7 +21,7 @@ export interface SampleSlipProps {
 }
 
 /** One printable slip to attach to a sample container. No QR code: the reference is read by people. */
-export function SampleSlip({ bookingCode, sampleRef, index, count, batch, item, tests, deliverTo, hazard, className }: SampleSlipProps) {
+export function SampleSlip({ bookingCode, sampleRef, index, count, item, quantity, tests, deliverTo, hazard, className }: SampleSlipProps) {
   return (
     <div className={cx('slip mb-3 break-inside-avoid rounded-[10px] border-[1.5px] border-dashed border-muted px-4 py-[14px]', className)}>
       <div className="flex flex-wrap items-center justify-between gap-[10px]">
@@ -35,8 +37,8 @@ export function SampleSlip({ bookingCode, sampleRef, index, count, batch, item, 
         small
         className="mt-2"
         items={[
-          { label: 'Batch', value: <b>{batch}</b> },
-          { label: 'Item', value: item },
+          { label: 'Sample', value: <b>{item}</b> },
+          quantity ? { label: 'Quantity', value: quantity } : null,
           { label: 'Tests', value: tests.join('; ') },
           {
             label: 'Deliver to',

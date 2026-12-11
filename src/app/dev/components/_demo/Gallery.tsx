@@ -621,7 +621,7 @@ export function Gallery() {
                 bookingCode={slipBooking.code}
                 index={index}
                 count={slipBooking.sampleCount}
-                batch={slipBooking.batch}
+                quantity={slipBooking.quantity}
                 item={slipBooking.item}
                 tests={bookingTests(slipBooking).map((test) => test.parameter)}
                 deliverTo={{ name: slipLab.name, address: slipLab.address, hours: slipLab.hours }}
@@ -799,8 +799,7 @@ export function Gallery() {
               key={entry.code}
               href="/dev/components/booking"
               code={entry.code}
-              item={entry.item}
-              batch={entry.batch}
+              samples={entry.item}
               sampleCount={entry.sampleCount}
               tests={bookingTests(entry).map((test) => test.parameter.split(',')[0])}
               parties={[labById(entry.labId).name]}
@@ -844,7 +843,7 @@ export function Gallery() {
               bookingCode={slipBooking.code}
               index={2}
               count={slipBooking.sampleCount}
-              batch={slipBooking.batch}
+              quantity={slipBooking.quantity}
               item={slipBooking.item}
               tests={bookingTests(slipBooking).map((test) => test.parameter)}
               deliverTo={{ name: slipLab.name, address: slipLab.address, hours: slipLab.hours }}

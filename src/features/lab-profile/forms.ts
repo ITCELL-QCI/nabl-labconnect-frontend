@@ -1,18 +1,13 @@
-import type { FieldErrors, Resolver, ResolverResult } from 'react-hook-form';
+import type { Resolver, ResolverResult } from 'react-hook-form';
 import {
-  SLOT_LABELS,
   createLabTestBodySchema,
   updateLabTestBodySchema,
   setLabBankAccountBodySchema,
   setLabHolidaysBodySchema,
-  setLabSlotsBodySchema,
   updateLabProfileBodySchema,
   type LabProfile,
-  type LabSlot,
   type LabTest,
   type SetLabHolidaysBody,
-  type SetLabSlotsBody,
-  type SlotLabel,
 } from '@/contract';
 import { checkBody, contractResolver, numberOrUndefined, paiseToRupees, rupeesToPaise, textOrNull } from '@/lib/forms';
 
@@ -159,95 +154,6 @@ export const bankAccountResolver = contractResolver(setLabBankAccountBodySchema,
   accountNo: values.accountNo.replace(/\s/g, ''),
   ifsc: values.ifsc,
 }));
-
-/* ---------- weekly slots ---------- */
-
-/** Monday first, as a working week reads. Values are the contract's weekday numbers (0 is Sunday). */
-export const WEEKDAY_ORDER = [1, 2, 3, 4, 5, 6, 0] as const;
-export const WEEKDAY_NAME = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'] as const;
-export const SLOT_LABEL_NAME: Record<SlotLabel, string> = { morning: 'Morning', afternoon: 'Afternoon' };
-
-const SLOT_DEFAULT_TIMES: Record<SlotLabel, { startTime: string; endTime: string }> = {
-  morning: { startTime: '09:30', endTime: '13:00' },
-  afternoon: { startTime: '14:00', endTime: '18:00' },
-};
-
-/** One cell of the weekly grid: a weekday and a label, open or not. */
-export interface SlotCellValues {
-  weekday: number;
-  label: SlotLabel;
-  open: boolean;
-  startTime: string;
-  endTime: string;
-  capacity: string;
-}
-
-export interface SlotsFormValues {
-  /** Always 14 cells, in `WEEKDAY_ORDER` then `SLOT_LABELS` order. */
-  cells: SlotCellValues[];
-}
-
-/** The fixed grid of 14 cells, filled from the lab's saved slots. A cell without a saved slot is closed. */
-export function slotsDefaults(slots: readonly LabSlot[]): SlotsFormValues {
-  const cells: SlotCellValues[] = [];
-  for (const weekday of WEEKDAY_ORDER) {
-    for (const label of SLOT_LABELS) {
-      const saved = slots.find((slot) => slot.weekday === weekday && slot.label === label);
-      cells.push({
-        weekday,
-        label,
-        open: Boolean(saved),
-        startTime: saved?.startTime ?? SLOT_DEFAULT_TIMES[label].startTime,
-        endTime: saved?.endTime ?? SLOT_DEFAULT_TIMES[label].endTime,
-        capacity: saved ? String(saved.capacity) : '4',
-      });
-    }
-  }
-  return { cells };
-}
-
-/** The `PUT /lab/slots` body: only the open cells. `cellIndexes[i]` is the grid cell behind `slots[i]`. */
-export function toSlotsBody(values: SlotsFormValues) {
-  const cellIndexes: number[] = [];
-  const slots = values.cells.flatMap((cell, index) => {
-    if (!cell.open) return [];
-    cellIndexes.push(index);
-    return [
-      {
-        weekday: cell.weekday,
-        label: cell.label,
-        startTime: cell.startTime,
-        endTime: cell.endTime,
-        capacity: numberOrUndefined(cell.capacity),
-      },
-    ];
-  });
-  return { body: { slots }, cellIndexes };
-}
-
-/**
- * Validates the open cells with the contract schema. A message for `slots.2.endTime` is moved to the
- * grid cell that produced the third slot, so it shows under the right input.
- */
-export const slotsResolver: Resolver<SlotsFormValues, unknown, SetLabSlotsBody> = (values) => {
-  const { body, cellIndexes } = toSlotsBody(values);
-  const result = checkBody(setLabSlotsBodySchema, body);
-  if (result.ok) return { values: result.body, errors: {} };
-  const cells: Record<string, Record<string, { type: string; message: string }>>[] = [];
-  let root: { type: string; message: string } | undefined;
-  for (const issue of result.issues) {
-    const match = /^slots\.(\d+)\.(\w+)$/.exec(issue.path);
-    const cellIndex = match ? cellIndexes[Number(match[1])] : undefined;
-    if (match && cellIndex !== undefined) {
-      const cell = (cells[cellIndex] ??= {});
-      cell[match[2] as string] ??= { type: 'validate', message: issue.message } as never;
-    } else {
-      root ??= { type: 'validate', message: issue.message };
-    }
-  }
-  const errors = { ...(cells.length ? { cells } : {}), ...(root ? { root } : {}) } as unknown as FieldErrors<SlotsFormValues>;
-  return { values: {}, errors };
-};
 
 /* ---------- holidays ---------- */
 

@@ -22,12 +22,11 @@ import {
   useToast,
 } from '@/components/ui';
 import { useBookingUpdate } from '@/features/booking/hooks';
-import { DISPATCH_MODE_CHOICE } from '@/features/booking/labels';
+import { DISPATCH_MODE_CHOICE, samplesText } from '@/features/booking/labels';
 import { callApi } from '@/lib/api';
-import { applyApiError, applyApiErrorWithCodes, errorMessage } from '@/lib/forms';
+import { applyApiError, errorMessage } from '@/lib/forms';
 import { formatDate, todayInKolkata } from '@/lib/format';
 import {
-  DISPATCH_ERROR_FIELDS,
   DISPATCH_FIELDS,
   UPDATE_DISPATCH_FIELDS,
   dispatchDefaults,
@@ -92,8 +91,8 @@ export function SlipsDialog({ booking, onClose }: { booking: Pick<BookingDetail,
       }
     >
       <p className="mb-3 text-[13px] text-muted">
-        Print and attach one slip to each container. If you can’t print, write the sample reference and batch clearly on
-        the container.
+        Print and attach one slip to each container. If you can’t print, write the sample reference and the sample name
+        clearly on the container.
       </p>
       {slips.isPending ? (
         <Loading />
@@ -117,9 +116,16 @@ export function SlipsDialog({ booking, onClose }: { booking: Pick<BookingDetail,
 
 /* ---------- record dispatch ---------- */
 
-type DispatchTarget = Pick<BookingDetail, 'id' | 'code' | 'sampleCount' | 'batchNo' | 'dispatchMode' | 'requestedDate'>;
+/** The samples to send: the accepted ones, or all of them before the lab decided. */
+function sentSamples(samples: BookingDetail['samples']): string {
+  const accepted = samples.filter((sample) => sample.status === 'accepted');
+  const names = (accepted.length ? accepted : samples).map((sample) => sample.name);
+  return names.length === 1 ? `the sample (${names[0]})` : `the ${names.length} samples (${samplesText(names)})`;
+}
 
-/** "Record dispatch": count and batch typed again, how it is sent, and when it is expected. */
+type DispatchTarget = Pick<BookingDetail, 'id' | 'code' | 'samples' | 'dispatchMode' | 'requestedDate'>;
+
+/** "Record dispatch": how the samples are sent, and when they are expected. */
 export function RecordDispatchDialog({ booking, onClose }: { booking: DispatchTarget; onClose: () => void }) {
   const { toast } = useToast();
   const today = todayInKolkata();
@@ -146,7 +152,7 @@ export function RecordDispatchDialog({ booking, onClose }: { booking: DispatchTa
           toast('Dispatch recorded. The lab can see it.');
           onClose();
         },
-        onError: (error) => setFormError(applyApiErrorWithCodes(error, setError, DISPATCH_FIELDS, DISPATCH_ERROR_FIELDS)),
+        onError: (error) => setFormError(applyApiError(error, setError, DISPATCH_FIELDS)),
       },
     );
   });
@@ -169,16 +175,9 @@ export function RecordDispatchDialog({ booking, onClose }: { booking: DispatchTa
       }
     >
       <p className="mb-[14px] text-[13px] text-muted">
-        Count and batch must match the booking ({booking.sampleCount} × batch {booking.batchNo}). If they don’t, cancel
-        and rebook.
+        Send {sentSamples(booking.samples)} together, each with its slip.
       </p>
       <FieldGrid>
-        <Field label="Number of samples packed" error={errors.confirmedCount?.message}>
-          <Input type="number" inputMode="numeric" min={1} placeholder={String(booking.sampleCount)} {...register('confirmedCount')} />
-        </Field>
-        <Field label="Batch on the slips" error={errors.confirmedBatchNo?.message}>
-          <Input placeholder={booking.batchNo} autoComplete="off" {...register('confirmedBatchNo')} />
-        </Field>
         <Field label="How are you sending it?" className="col-span-full" error={errors.mode?.message}>
           <SegmentedControl
             name="mode"
@@ -267,8 +266,7 @@ export function UpdateDispatchDialog({
       }
     >
       <Banner tone="info">
-        Only the {courier ? 'courier name, AWB and expected arrival' : 'drop-off date'} can change after dispatch. To
-        change the count or the batch, cancel and rebook.
+        Only the {courier ? 'courier name, AWB and expected arrival' : 'drop-off date'} can change after dispatch.
       </Banner>
       <FieldGrid>
         {courier ? (

@@ -6,6 +6,7 @@ import type { BookingListItem } from '@/contract';
 import { Button, Chip, EmptyState, ErrorState, Icon, Loading, PageHeader, Panel } from '@/components/ui';
 import { BookingRows } from '@/features/booking/BookingRows';
 import { useBookings } from '@/features/booking/hooks';
+import { SAMPLE_STATUS_META, samplesText } from '@/features/booking/labels';
 import { errorMessage } from '@/lib/forms';
 import { formatDate, todayInKolkata } from '@/lib/format';
 import { useNow } from '@/lib/use-now';
@@ -24,8 +25,7 @@ function BenchCard({ item, today, onUpload }: { item: BookingListItem; today: st
           <Link href={`/bookings/${item.id}`} className="hover:underline">
             {item.code}
           </Link>
-          <span>{item.itemName}</span>
-          <span>Batch {item.batchNo}</span>
+          <span>{samplesText(item.samples.map((sample) => sample.name))}</span>
           <span>{item.buyer.orgName}</span>
         </div>
       </div>
@@ -35,13 +35,27 @@ function BenchCard({ item, today, onUpload }: { item: BookingListItem; today: st
           <Icon name="upload" size={16} /> Upload report
         </Button>
       </div>
-      <div className="col-span-full grid gap-1 text-[14px]">
-        {item.lines.map((line, index) => (
-          <div key={index} className="flex justify-between gap-3 border-t border-dashed border-line pt-[6px]">
-            <span className="min-w-0">{line.parameter}</span>
-            <span className="text-[13px] text-muted">{line.method}</span>
-          </div>
-        ))}
+      <div className="col-span-full grid gap-3 text-[14px]">
+        {item.samples.map((sample) => {
+          const status = SAMPLE_STATUS_META[sample.status];
+          return (
+            <div key={sample.id} className="grid gap-1">
+              <div className="flex flex-wrap items-center gap-2">
+                <b className="font-medium">{sample.name}</b>
+                <span className="text-[13px] text-muted">{sample.sampleRef}</span>
+                <Chip tone={status.tone}>{status.label}</Chip>
+              </div>
+              {item.lines
+                .filter((line) => line.sampleId === sample.id)
+                .map((line, index) => (
+                  <div key={index} className="flex justify-between gap-3 border-t border-dashed border-line pt-[6px]">
+                    <span className="min-w-0">{line.parameter}</span>
+                    <span className="text-[13px] text-muted">{line.method}</span>
+                  </div>
+                ))}
+            </div>
+          );
+        })}
       </div>
     </div>
   );
@@ -49,7 +63,7 @@ function BenchCard({ item, today, onUpload }: { item: BookingListItem; today: st
 
 /**
  * Testing: the samples on the bench, report due date first. "Upload report" takes the lab's own
- * signed PDF and ULR (for the whole booking or one sample) and releases once every sample is covered.
+ * signed PDF and ULR for each sample; the lab releases samples one or more at a time.
  */
 export function TestingView() {
   const now = useNow();
@@ -62,7 +76,7 @@ export function TestingView() {
     <>
       <PageHeader
         title="Testing"
-        sub="Upload your signed report PDF and type its ULR. Confirm the booking ID and batch first so the report lands on the right sample, then release it."
+        sub="Upload each sample’s signed report PDF and type its ULR. Confirm the booking ID first so the report lands on the right booking, then release it."
       />
       <Panel aria-busy={bench.isFetching}>
         {bench.isPending ? (

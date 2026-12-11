@@ -10,7 +10,7 @@ export interface BookingHeaderProps {
   viewer?: Role;
   /** Wording of each flag set on the booking ("Sample not received"). */
   flags?: readonly string[];
-  /** The line under the code: item, batch and the two parties. */
+  /** The line under the code: the samples and the two parties. */
   children?: ReactNode;
 }
 

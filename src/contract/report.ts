@@ -5,9 +5,9 @@
  * Reports: the lab uploads its own signed PDF and types the ULR; the platform
  * stores the file and its SHA-256. No e-signature, no typed results, no pass/fail.
  *
- * Coverage: a report with `sampleId: null` covers every sample of the booking;
- * otherwise it covers that one sample. A booking can be released once every
- * sample is covered, by one whole-booking PDF or by one PDF per sample.
+ * One report per sample, each with its own ULR and the booking code as reference. A report with
+ * `sampleId: null` is an older one that covers every sample of its booking. The lab releases
+ * samples' reports one or more at a time; the booking is released when every sample being tested is.
  *
  * Versions: an amendment keeps the ULR, takes the next version number and marks
  * the previous version `superseded`.
@@ -20,7 +20,6 @@ import {
   reportStatusSchema,
   sampleRefSchema,
   sha256Schema,
-  shortTextSchema,
   signedLinkSchema,
   timestampSchema,
   ulrSchema,
@@ -63,9 +62,9 @@ export const reportSchema = z.object({
   ulr: z.string(),
   version: z.int().min(1),
   status: reportStatusSchema,
-  /** The sample this PDF covers; `null` means all samples of the booking. */
+  /** The sample this PDF covers; `null` on an older report that covers all samples of the booking. */
   sampleId: idSchema.nullable(),
-  /** The covered sample's reference; `null` when the report covers all samples. */
+  /** The covered sample's reference; `null` on an older whole-booking report. */
   sampleRef: sampleRefSchema.nullable(),
   /** SHA-256 of the PDF, shown on the verify page. */
   sha256: z.string(),
@@ -83,28 +82,39 @@ export const reportSchema = z.object({
 export type Report = z.infer<typeof reportSchema>;
 
 /**
- * `POST /bookings/:id/reports`: the lab uploads a report PDF for a booking in
- * `IN_TESTING`. The report is stored as a `draft`; nothing is shown to the buyer
- * until `POST /bookings/:id/release`.
+ * `POST /bookings/:id/reports`: the lab uploads the report PDF of one sample being tested
+ * (`in_testing`). The report is stored as a `draft`; nothing is shown to the buyer until the
+ * sample is released (`POST /bookings/:id/release`).
  *
  * - `fileId`: an upload of kind `report_pdf`
- * - `sampleId`: the sample the PDF covers, or `null` for all samples
- * - `confirmedCode`, `confirmedBatchNo`: the lab re-types the booking code and
- *   batch so the PDF lands on the right booking; a difference is
- *   `BOOKING_CODE_MISMATCH` or `BATCH_MISMATCH`
+ * - `confirmedCode`: the lab re-types the booking code so the PDF lands on the right booking; a
+ *   difference is `BOOKING_CODE_MISMATCH`
  *
- * Uploading again for the same coverage replaces that draft. A whole-booking
- * draft and per-sample drafts cannot coexist: the newer upload removes the
- * drafts it overlaps. A ULR already used by another report is `DUPLICATE_ULR`.
+ * Uploading again for the same sample replaces its draft. A ULR already used by another report is
+ * `DUPLICATE_ULR`.
  */
 export const uploadReportBodySchema = z.object({
   fileId: idSchema,
   ulr: ulrSchema,
-  sampleId: idSchema.nullable(),
+  sampleId: idSchema,
   confirmedCode: z.string().trim().toUpperCase().pipe(bookingCodeSchema),
-  confirmedBatchNo: shortTextSchema,
 });
 export type UploadReportBody = z.infer<typeof uploadReportBodySchema>;
+
+/**
+ * `POST /bookings/:id/release`: the lab releases the draft reports of the given samples (each must
+ * be `in_testing` with a draft). Each sample's share of the lab's money becomes available; when no
+ * sample is left in testing the booking becomes `RELEASED`. A sample without a draft is
+ * `SAMPLES_NOT_COVERED`.
+ */
+export const releaseReportsBodySchema = z.object({
+  sampleIds: z
+    .array(idSchema)
+    .min(1)
+    .max(10)
+    .refine((ids) => new Set(ids).size === ids.length, { message: 'Each sample once' }),
+});
+export type ReleaseReportsBody = z.infer<typeof releaseReportsBodySchema>;
 
 /**
  * `POST /reports/:id/amend`: the lab replaces a released report with a corrected
@@ -142,8 +152,9 @@ const publicLabSchema = z.object({
 });
 
 const publicSampleSchema = z.object({
-  itemName: z.string(),
-  batchNo: z.string(),
+  /** The sample's name; on an older whole-booking report, the names of all its samples. */
+  name: z.string(),
+  grade: z.string().nullable(),
   /** `null` when the report covers all samples of its booking. */
   sampleRef: sampleRefSchema.nullable(),
 });

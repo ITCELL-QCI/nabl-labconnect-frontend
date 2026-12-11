@@ -1,10 +1,10 @@
 'use client';
 
-import type { BookingDetail, Report, Role } from '@/contract';
+import type { BookingDetail, Report, Role, Sample } from '@/contract';
 import { Button, Chip, EmptyState, Icon, Panel, PanelBody, PanelHeader } from '@/components/ui';
 import { formatDate, formatDateTime } from '@/lib/format';
 import { useNow } from '@/lib/use-now';
-import { coverageLabel, groupReports, reportCoverage } from './coverage';
+import { groupReports, reportCoverage, reportSampleLabel } from './coverage';
 import { REPORT_STATUS_CHIP, reportFileLine } from './ReportDialogs';
 import { useOpenReport } from './hooks';
 
@@ -16,10 +16,12 @@ function liveLinks(report: Report, now: number): number {
 
 function ReportRow({
   report,
+  samples,
   canDownload,
   onShare,
 }: {
   report: Report;
+  samples: readonly Sample[];
   canDownload: boolean;
   onShare?: (report: Report) => void;
 }) {
@@ -34,7 +36,7 @@ function ReportRow({
         <span className={superseded ? 'font-medium line-through' : 'font-semibold'}>{report.ulr}</span>
         <Chip>v{report.version}</Chip>
         <Chip tone={status.tone}>{status.label}</Chip>
-        <span className="text-[13px] text-muted">{coverageLabel(report)}</span>
+        <span className="text-[13px] text-muted">{reportSampleLabel(report, samples)}</span>
         <span className="flex-1" />
         {canDownload ? (
           <Button size="sm" disabled={openingId === report.id} onClick={() => open(report.id)}>
@@ -94,22 +96,27 @@ export function ReportsPanel({
       {groups.length === 0 ? (
         <EmptyState title="No report yet." className="py-6">
           {uploading
-            ? 'Upload your signed PDF with its ULR, for the whole booking or one per sample.'
+            ? 'Upload each sample’s signed PDF with its ULR, then release it.'
             : booking.deadlines.reportDueDate
               ? `The lab’s report is expected by ${formatDate(booking.deadlines.reportDueDate)}.`
               : 'The report appears here once the lab releases it.'}
         </EmptyState>
       ) : (
         <PanelBody>
-          {uploading && !coverage.complete ? (
+          {uploading && coverage.uncovered.length ? (
             <p className="mb-2 text-[13px] text-warn">
-              Not covered yet: {coverage.uncovered.map((sample) => sample.sampleRef).join(', ')}.
+              No report yet: {coverage.uncovered.map((sample) => `${sample.sampleRef} (${sample.name})`).join(', ')}.
+            </p>
+          ) : null}
+          {uploading && coverage.releasable.length ? (
+            <p className="mb-2 text-[13px] text-muted">
+              Draft ready to release: {coverage.releasable.map((sample) => sample.sampleRef).join(', ')}.
             </p>
           ) : null}
           {groups.map((group) => (
             <div key={group.key} className="border-t border-line first:border-t-0">
               {group.versions.map((report) => (
-                <ReportRow key={report.id} report={report} canDownload={canDownload(report)} onShare={onShare} />
+                <ReportRow key={report.id} report={report} samples={booking.samples} canDownload={canDownload(report)} onShare={onShare} />
               ))}
             </div>
           ))}

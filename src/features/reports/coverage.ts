@@ -1,58 +1,80 @@
 /**
- * Which samples a booking's report PDFs cover (contract `report.ts`): a report with
- * `sampleId: null` covers every sample, otherwise it covers its one sample. The booking can be
- * released once every sample is covered by a live report (a draft before release, the released
- * version after). Superseded versions cover nothing.
+ * Which samples a booking's report PDFs cover (contract `report.ts`): one report per sample. A
+ * report with `sampleId: null` is an older one that covers every sample of its booking.
+ * Only samples being tested (`in_testing`) take a new report; the lab releases the drafts of the
+ * samples it chooses, and the booking is released with the last one. Superseded versions cover nothing.
  */
-import type { BookingAction, Report, ReportStatus, Sample } from '@/contract';
+import type { BookingAction, Report, ReportStatus, Sample, SampleStatus } from '@/contract';
 
 type ReportLike = Pick<Report, 'id' | 'sampleId' | 'status' | 'version' | 'ulr'>;
+type SampleLike = Pick<Sample, 'id' | 'seq' | 'sampleRef' | 'status'>;
 
 const LIVE: readonly ReportStatus[] = ['draft', 'released'];
 
-export interface SampleCoverage<R extends ReportLike = ReportLike> {
-  sample: Sample;
+/** Samples that get a report: being tested, or already released. */
+const REPORTED: readonly SampleStatus[] = ['in_testing', 'released'];
+
+export interface SampleCoverage<S extends SampleLike = Sample, R extends ReportLike = ReportLike> {
+  sample: S;
   /** The live report covering this sample, or null. */
   report: R | null;
 }
 
-export interface Coverage<R extends ReportLike = ReportLike> {
-  bySample: SampleCoverage<R>[];
-  /** The live report covering the whole booking, if any. */
-  whole: R | null;
-  uncovered: Sample[];
-  /** Every sample is covered. */
+export interface Coverage<S extends SampleLike = Sample, R extends ReportLike = ReportLike> {
+  /** Every sample, in order. */
+  bySample: SampleCoverage<S, R>[];
+  /** Samples being tested that have no report yet. */
+  uncovered: S[];
+  /** Samples being tested whose draft report is ready to release. */
+  releasable: S[];
+  /** There are samples being tested and every one has a report. */
   complete: boolean;
 }
 
-export function reportCoverage<R extends ReportLike>(samples: readonly Sample[], reports: readonly R[]): Coverage<R> {
+export function reportCoverage<S extends SampleLike, R extends ReportLike>(samples: readonly S[], reports: readonly R[]): Coverage<S, R> {
   const live = reports.filter((report) => LIVE.includes(report.status));
   const whole = live.find((report) => report.sampleId === null) ?? null;
   const bySample = [...samples]
     .sort((a, b) => a.seq - b.seq)
-    .map((sample) => ({ sample, report: live.find((report) => report.sampleId === sample.id) ?? whole }));
-  const uncovered = bySample.filter((entry) => entry.report === null).map((entry) => entry.sample);
-  return { bySample, whole, uncovered, complete: samples.length > 0 && uncovered.length === 0 };
+    .map((sample) => ({
+      sample,
+      report: REPORTED.includes(sample.status) ? (live.find((report) => report.sampleId === sample.id) ?? whole) : null,
+    }));
+  const testing = bySample.filter((entry) => entry.sample.status === 'in_testing');
+  const uncovered = testing.filter((entry) => entry.report === null).map((entry) => entry.sample);
+  const releasable = testing.filter((entry) => entry.report?.status === 'draft').map((entry) => entry.sample);
+  return { bySample, uncovered, releasable, complete: testing.length > 0 && uncovered.length === 0 };
 }
 
-/**
- * Whether the lab may release: the API's `uncoveredSampleIds` when it sent them (lab and admin),
- * otherwise the coverage worked out here.
- */
+/** Whether the lab may release some samples now: the API allows it and at least one draft is waiting. */
 export function canRelease(booking: {
-  samples: readonly Sample[];
+  samples: readonly SampleLike[];
   reports: readonly ReportLike[];
-  uncoveredSampleIds?: readonly string[];
   allowedActions: readonly BookingAction[];
 }): boolean {
-  if (!booking.allowedActions.includes('release_report')) return false;
-  if (booking.uncoveredSampleIds) return booking.uncoveredSampleIds.length === 0;
-  return reportCoverage(booking.samples, booking.reports).complete;
+  const allowed = booking.allowedActions.includes('release_samples') || booking.allowedActions.includes('release_report');
+  return allowed && reportCoverage(booking.samples, booking.reports).releasable.length > 0;
+}
+
+/** Whether releasing `sampleIds` releases the booking: no sample would be left in testing. */
+export function releasesBooking(booking: { samples: readonly SampleLike[] }, sampleIds: readonly string[]): boolean {
+  const chosen = new Set(sampleIds);
+  const testing = booking.samples.filter((sample) => sample.status === 'in_testing');
+  return testing.length > 0 && testing.every((sample) => chosen.has(sample.id));
 }
 
 /** "All samples" or the covered sample's reference. */
 export function coverageLabel(report: Pick<Report, 'sampleRef'>): string {
   return report.sampleRef ?? 'All samples';
+}
+
+/** "LS-24811-S2 · TMT bars", or "All samples" for an older whole-booking report. */
+export function reportSampleLabel(
+  report: Pick<Report, 'sampleId' | 'sampleRef'>,
+  samples: readonly Pick<Sample, 'id' | 'name'>[],
+): string {
+  const sample = report.sampleId ? samples.find((entry) => entry.id === report.sampleId) : undefined;
+  return sample ? `${coverageLabel(report)} · ${sample.name}` : coverageLabel(report);
 }
 
 export interface ReportGroup<R extends Pick<Report, 'sampleId' | 'version' | 'status'>> {
@@ -65,8 +87,8 @@ export interface ReportGroup<R extends Pick<Report, 'sampleId' | 'version' | 'st
 }
 
 /**
- * The booking's reports as one group per PDF coverage, each with its versions newest first.
- * Groups covering the whole booking come first, then per-sample groups in the order the API sent them.
+ * The booking's reports as one group per sample, each with its versions newest first.
+ * An older whole-booking group comes first, then per-sample groups in the order the API sent them.
  */
 export function groupReports<R extends Pick<Report, 'sampleId' | 'version' | 'status'>>(reports: readonly R[]): ReportGroup<R>[] {
   const groups = new Map<string, R[]>();
@@ -82,7 +104,7 @@ export function groupReports<R extends Pick<Report, 'sampleId' | 'version' | 'st
     .sort((a, b) => (a.key === 'all' ? -1 : b.key === 'all' ? 1 : 0));
 }
 
-/** The released (current) reports, one per coverage. */
+/** The released (current) reports, one per sample. */
 export function currentReleased<R extends Pick<Report, 'status'>>(reports: readonly R[]): R[] {
   return reports.filter((report) => report.status === 'released');
 }
