@@ -25,7 +25,12 @@ import {
 import { requestFormFieldsSchema } from './request-form';
 import { labTestSchema } from './lab-profile';
 
-export const LAB_SEARCH_SORTS = ['best', 'price', 'tat', 'distance'] as const;
+/**
+ * `name` (the default) lists labs alphabetically, available (bookable) labs first;
+ * `best` ranks by match relevance. Rating-based sorting was removed for now
+ * (NABL enhancements §1.1).
+ */
+export const LAB_SEARCH_SORTS = ['name', 'best', 'price', 'tat', 'distance'] as const;
 export type LabSearchSort = (typeof LAB_SEARCH_SORTS)[number];
 
 const originQuery = {
@@ -33,7 +38,10 @@ const originQuery = {
   lng: z.coerce.number().pipe(lngSchema).optional(),
 };
 
-/** `GET /search/labs` query. Bookable labs always sort before labs that are only listed. */
+/**
+ * `GET /search/labs` query. Bookable ("available") labs always sort before labs
+ * that are only listed; the default `name` sort then orders them alphabetically.
+ */
 export const searchLabsQuerySchema = pageQuerySchema
   .extend({
     /** Free text over discipline, product, parameter, method, lab name and city. Empty matches everything. */
@@ -44,7 +52,7 @@ export const searchLabsQuerySchema = pageQuerySchema
     maxTatDays: z.coerce.number().int().min(1).max(365).optional(),
     /** Keep only labs within this distance of the origin. Needs an origin. */
     radiusKm: z.coerce.number().min(1).max(5000).optional(),
-    sort: z.enum(LAB_SEARCH_SORTS).default('best'),
+    sort: z.enum(LAB_SEARCH_SORTS).default('name'),
     ...originQuery,
   })
   .refine((v) => (v.lat === undefined) === (v.lng === undefined), { message: 'Send lat and lng together' });
@@ -105,6 +113,8 @@ export const labSummarySchema = z.object({
   city: z.string(),
   nablCertNo: z.string(),
   validTo: dateSchema,
+  /** Approved accreditation extension end date; `null` when the lab is not on an extension (NABL §2). */
+  extensionValidTo: dateSchema.nullable(),
   accreditationStatus: accreditationStatusSchema,
   acceptingBookings: z.boolean(),
   /** Has a priced test, a valid certificate, active accreditation and is accepting bookings. */
@@ -139,6 +149,48 @@ export const labSearchResponseSchema = paginated(labSearchResultSchema).extend({
   }),
 });
 export type LabSearchResponse = z.infer<typeof labSearchResponseSchema>;
+
+/* ---------- test-first search (NABL enhancements §1.2) ---------- */
+
+/** Sorts for the test-first search. `best` ranks by match relevance; `price`/`tat` compare offerings. */
+export const TEST_SEARCH_SORTS = ['best', 'price', 'tat'] as const;
+export type TestSearchSort = (typeof TEST_SEARCH_SORTS)[number];
+
+/**
+ * `GET /search/tests` query: the same filters as the lab search, but a result is one row per
+ * test-at-a-lab (a lab's offering of a test), not a lab. Tests of bookable labs sort first.
+ */
+export const searchTestsQuerySchema = pageQuerySchema
+  .extend({
+    /** Free text over discipline, product, parameter, method, lab name and city. Empty matches everything. */
+    q: z.string().trim().max(200).optional(),
+    city: z.string().trim().min(1).max(200).optional(),
+    discipline: z.string().trim().min(1).max(200).optional(),
+    /** Keep only tests with a turnaround of at most this many days. */
+    maxTatDays: z.coerce.number().int().min(1).max(365).optional(),
+    /** Keep only tests of labs within this distance of the origin. Needs an origin. */
+    radiusKm: z.coerce.number().min(1).max(5000).optional(),
+    sort: z.enum(TEST_SEARCH_SORTS).default('best'),
+    ...originQuery,
+  })
+  .refine((v) => (v.lat === undefined) === (v.lng === undefined), { message: 'Send lat and lng together' });
+export type SearchTestsQuery = z.infer<typeof searchTestsQuerySchema>;
+
+/** One row of the test-first search: a lab's offering of a test, with the lab that offers it. */
+export const testSearchResultSchema = z.object({
+  test: publicTestSchema,
+  lab: labSummarySchema,
+});
+export type TestSearchResult = z.infer<typeof testSearchResultSchema>;
+
+/** `GET /search/tests` response: the list envelope plus the City and Discipline dropdown values. */
+export const testSearchResponseSchema = paginated(testSearchResultSchema).extend({
+  facets: z.object({
+    cities: z.array(z.string()),
+    disciplines: z.array(z.string()),
+  }),
+});
+export type TestSearchResponse = z.infer<typeof testSearchResponseSchema>;
 
 /** `GET /labs/:id` query: an optional origin for `distanceKm`. */
 export const labDetailQuerySchema = z

@@ -10,6 +10,7 @@ export function CertChip({ lab, today }: { lab: CertInfo; today?: string }) {
   return (
     <Chip tone={chip.tone}>
       {chip.seal ? <Icon name="shield" size={14} /> : null}
+      {chip.info ? <Icon name="info" size={14} /> : null}
       {chip.label}
     </Chip>
   );

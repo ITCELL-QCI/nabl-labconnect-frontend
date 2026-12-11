@@ -34,6 +34,22 @@ export function useVerifyLabBankAccount() {
   });
 }
 
+/** Grant, update or clear (`validTo: null`) a lab's accreditation extension. `id` is the lab site. */
+export function useGrantLabExtension() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, validTo, note }: { id: string; validTo: string | null; note: string | null }) =>
+      callApi('adminLabGrantExtension', { params: { id }, body: { validTo, note } }),
+    onSuccess: (lab) => {
+      queryClient.setQueryData(keys.one(lab.id), lab);
+      return Promise.all([
+        queryClient.invalidateQueries({ queryKey: keys.lists }),
+        queryClient.invalidateQueries({ queryKey: ['admin', 'overview'] }),
+      ]);
+    },
+  });
+}
+
 /**
  * One lab as the admin sees it. The contract has no "lab by id" endpoint, so this searches the list by
  * certificate number and picks the lab with the given id; `null` when the list does not contain it.

@@ -11,6 +11,12 @@ const PATHS = {
       <path d="M20 20l-4.5-4.5" />
     </>
   ),
+  info: (
+    <>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 11.5v5M12 7.5h.01" />
+    </>
+  ),
   list: <path d="M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01" />,
   doc: (
     <>
